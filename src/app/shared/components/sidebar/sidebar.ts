@@ -16,5 +16,6 @@ export class Sidebar {
     { nome: 'Livro Razão', icone: '◫', rota: '/livro-razao' },
     { nome: 'Relatórios', icone: '▧', rota: '/relatorios' },
     { nome: 'Estoque', icone: '◇', rota: '/estoque' },
+    { nome: 'Ativos imobilizados', icone: '▣', rota: '/ativos-imobilizados' },
   ];
 }

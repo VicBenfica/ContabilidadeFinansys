@@ -1,0 +1,511 @@
+<header class="ai-cabecalho">
+  <div>
+    <small>FINANSYS / PATRIMÔNIO</small>
+    <h1>Ativos imobilizados</h1>
+    <p>Controle de bens patrimoniais, apuração de depreciação mensal linear e baixa contábil.</p>
+  </div>
+
+  <div class="ai-acoes">
+    <button
+      class="ai-botao"
+      type="button"
+      (click)="abrirModalDepreciacao()"
+      [disabled]="totais().quantidadeAtivos === 0"
+    >
+      Apurar depreciação mensal
+    </button>
+
+    <button class="fs-botao fs-primario" type="button" (click)="abrirModalCadastro()">
+      + Novo ativo
+    </button>
+  </div>
+</header>
+
+@if (mensagemSucesso()) {
+  <div class="ai-alerta ai-alerta-sucesso" role="status">
+    <span>{{ mensagemSucesso() }}</span>
+    <div class="ai-alerta-acoes">
+      <a routerLink="/livro-diario">Ver no Livro Diário</a>
+      <button type="button" (click)="mensagemSucesso.set('')">Fechar</button>
+    </div>
+  </div>
+}
+
+@if (mensagemErro()) {
+  <div class="ai-alerta ai-alerta-erro" role="alert">
+    <span>{{ mensagemErro() }}</span>
+    <button type="button" (click)="mensagemErro.set('')">Fechar</button>
+  </div>
+}
+
+<section class="ai-resumo" aria-label="Resumo patrimonial">
+  <article class="ai-kpi">
+    <small>BENS ATIVOS</small>
+    <strong>{{ totais().quantidadeAtivos }}</strong>
+    <span>Em operação na empresa</span>
+  </article>
+
+  <article class="ai-kpi">
+    <small>VALOR DE AQUISIÇÃO</small>
+    <strong>{{ formatarMoeda(totais().totalAquisicao) }}</strong>
+    <span>Custo histórico registrado</span>
+  </article>
+
+  <article class="ai-kpi">
+    <small>DEPRECIAÇÃO ACUMULADA</small>
+    <strong class="ai-negativo">{{ formatarMoeda(totais().totalDepreciado) }}</strong>
+    <span>Quota linear apropriada</span>
+  </article>
+
+  <article class="ai-kpi">
+    <small>VALOR CONTÁBIL LÍQUIDO</small>
+    <strong class="ai-destaque">{{ formatarMoeda(totais().totalLiquido) }}</strong>
+    <span>Aquisição − Depreciação</span>
+  </article>
+</section>
+
+<section class="ai-filtros-card" aria-label="Filtros de ativos">
+  <div class="ai-filtros">
+    <label>
+      Buscar bem patrimonial
+      <input
+        type="text"
+        name="busca"
+        [(ngModel)]="busca"
+        placeholder="Código, nome ou descrição"
+      />
+    </label>
+
+    <label>
+      Situação
+      <select name="filtroStatus" [(ngModel)]="filtroStatus">
+        <option value="">Todos os status</option>
+        <option value="ATIVO">Ativos</option>
+        <option value="BAIXADO">Baixados</option>
+      </select>
+    </label>
+  </div>
+</section>
+
+<app-card [titulo]="'Bens patrimoniais (' + ativosFiltrados.length + ')'">
+  @if (ativosService.carregando()) {
+    <p class="ai-vazio">Carregando ativos imobilizados...</p>
+  } @else if (ativosFiltrados.length > 0) {
+    <div class="fs-table-wrap">
+      <table class="fs-table ai-tabela" aria-label="Relação de ativos imobilizados">
+        <thead>
+          <tr>
+            <th scope="col">Código</th>
+            <th scope="col">Bem patrimonial</th>
+            <th scope="col">Aquisição</th>
+            <th scope="col">Vida útil</th>
+            <th scope="col" class="ai-num">Valor aquisição</th>
+            <th scope="col" class="ai-num">Valor residual</th>
+            <th scope="col" class="ai-num">Deprec. acumulada</th>
+            <th scope="col" class="ai-num">Valor líquido</th>
+            <th scope="col">Status</th>
+            <th scope="col">Ações</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          @for (ativo of ativosFiltrados; track ativo.id) {
+            <tr [class.ai-linha-baixada]="ativo.status === 'BAIXADO'">
+              <td class="ai-codigo">{{ ativo.codigo }}</td>
+              <td>
+                <div class="ai-bem-nome">{{ ativo.nome }}</div>
+                @if (ativo.descricao) {
+                  <small class="ai-bem-desc">{{ ativo.descricao }}</small>
+                }
+              </td>
+              <td>{{ formatarData(ativo.dataAquisicao) }}</td>
+              <td>
+                <span>{{ ativo.vidaUtilMeses }} meses</span>
+                <small class="ai-bem-desc">
+                  {{ formatarMoeda(ativo.quotaMensalEstimada) }}/mês
+                </small>
+              </td>
+              <td class="ai-num">{{ formatarMoeda(ativo.valorAquisicao) }}</td>
+              <td class="ai-num">{{ formatarMoeda(ativo.valorResidual) }}</td>
+              <td class="ai-num">
+                <span>{{ formatarMoeda(ativo.depreciacaoAcumulada) }}</span>
+                <small class="ai-bem-desc">{{ ativo.percentualDepreciado }}%</small>
+              </td>
+              <td class="ai-num ai-liquido">{{ formatarMoeda(ativo.valorContabilLiquido) }}</td>
+              <td>
+                <span
+                  class="ai-badge"
+                  [class.ai-badge-ativo]="ativo.status === 'ATIVO'"
+                  [class.ai-badge-baixado]="ativo.status === 'BAIXADO'"
+                >
+                  {{ ativo.status === 'ATIVO' ? 'Ativo' : 'Baixado' }}
+                </span>
+                @if (ativo.status === 'BAIXADO' && ativo.dataBaixa) {
+                  <small class="ai-bem-desc">em {{ formatarData(ativo.dataBaixa) }}</small>
+                }
+              </td>
+              <td>
+                @if (ativo.status === 'ATIVO') {
+                  <button
+                    type="button"
+                    class="ai-acao-baixar"
+                    (click)="abrirModalBaixa(ativo)"
+                  >
+                    Baixar bem
+                  </button>
+                } @else {
+                  <span class="ai-na">—</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="ai-vazio">Nenhum ativo imobilizado cadastrado para os filtros selecionados.</p>
+  }
+</app-card>
+
+<!-- MODAL: NOVO ATIVO IMOBILIZADO -->
+@if (modalCadastroAberto()) {
+  <div class="ai-modal-backdrop" (click)="fecharModalCadastro()">
+    <div class="ai-modal ai-modal-grande" (click)="$event.stopPropagation()">
+      <h2>Cadastrar ativo imobilizado</h2>
+      <p>Registre o bem patrimonial e opcionalmente gere o lançamento de aquisição no Livro Diário.</p>
+
+      @if (erroCadastro()) {
+        <div class="ai-modal-erro">{{ erroCadastro() }}</div>
+      }
+
+      <form class="ai-modal-form" (ngSubmit)="salvarAtivo()">
+        <div class="ai-modal-grid">
+          <label>
+            Código do bem *
+            <input
+              type="text"
+              name="codigo"
+              [(ngModel)]="formCadastro.codigo"
+              placeholder="Ex.: IMO-001"
+              required
+            />
+          </label>
+
+          <label>
+            Data de aquisição *
+            <input
+              type="date"
+              name="dataAquisicao"
+              [(ngModel)]="formCadastro.dataAquisicao"
+              required
+            />
+          </label>
+        </div>
+
+        <label>
+          Nome do bem patrimonial *
+          <input
+            type="text"
+            name="nome"
+            [(ngModel)]="formCadastro.nome"
+            placeholder="Ex.: Notebook Dell Latitude"
+            required
+          />
+        </label>
+
+        <label>
+          Descrição (opcional)
+          <input
+            type="text"
+            name="descricao"
+            [(ngModel)]="formCadastro.descricao"
+            placeholder="Número de série, setor, localização..."
+          />
+        </label>
+
+        <div class="ai-modal-grid-3">
+          <label>
+            Valor de aquisição (R$) *
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              name="valorAquisicao"
+              [(ngModel)]="formCadastro.valorAquisicao"
+              placeholder="0,00"
+              required
+            />
+          </label>
+
+          <label>
+            Valor residual (R$)
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              name="valorResidual"
+              [(ngModel)]="formCadastro.valorResidual"
+            />
+          </label>
+
+          <label>
+            Vida útil (meses) *
+            <input
+              type="number"
+              step="1"
+              min="1"
+              name="vidaUtilMeses"
+              [(ngModel)]="formCadastro.vidaUtilMeses"
+              required
+            />
+          </label>
+        </div>
+
+        <div class="ai-modal-grid-3">
+          <label>
+            Conta do Imobilizado (D)
+            <select name="contaImobilizadoCodigo" [(ngModel)]="formCadastro.contaImobilizadoCodigo">
+              @if (contasImobilizado().length > 0) {
+                @for (c of contasImobilizado(); track c.codigo) {
+                  <option [value]="c.codigo">{{ c.codigo }} - {{ c.nome }}</option>
+                }
+              } @else {
+                <option value="1.2.01">1.2.01 - Móveis e Utensílios</option>
+                <option value="1.2.02">1.2.02 - Equipamentos de Informática</option>
+              }
+            </select>
+          </label>
+
+          <label>
+            Depreciação Acumulada (C)
+            <select
+              name="contaDepreciacaoAcumuladaCodigo"
+              [(ngModel)]="formCadastro.contaDepreciacaoAcumuladaCodigo"
+            >
+              @if (contasDepreciacaoAcumulada().length > 0) {
+                @for (c of contasDepreciacaoAcumulada(); track c.codigo) {
+                  <option [value]="c.codigo">{{ c.codigo }} - {{ c.nome }}</option>
+                }
+              } @else {
+                <option value="1.2.03">1.2.03 - (-) Depreciação Acumulada</option>
+              }
+            </select>
+          </label>
+
+          <label>
+            Despesa Depreciação (D)
+            <select
+              name="contaDespesaDepreciacaoCodigo"
+              [(ngModel)]="formCadastro.contaDespesaDepreciacaoCodigo"
+            >
+              @if (contasDespesa().length > 0) {
+                @for (c of contasDespesa(); track c.codigo) {
+                  <option [value]="c.codigo">{{ c.codigo }} - {{ c.nome }}</option>
+                }
+              } @else {
+                <option value="3.2.03">3.2.03 - Despesa com Depreciação</option>
+              }
+            </select>
+          </label>
+        </div>
+
+        <label class="ai-checkbox">
+          <input
+            type="checkbox"
+            name="gerarLancamentoAquisicao"
+            [(ngModel)]="formCadastro.gerarLancamentoAquisicao"
+          />
+          <span>Gerar automaticamente lançamento contábil de aquisição no Livro Diário</span>
+        </label>
+
+        @if (formCadastro.gerarLancamentoAquisicao) {
+          <div class="ai-modal-grid">
+            <label>
+              Conta de contrapartida (Crédito)
+              <select
+                name="contaContrapartidaCodigo"
+                [(ngModel)]="formCadastro.contaContrapartidaCodigo"
+              >
+                @if (contasDisponibilidades().length > 0) {
+                  @for (c of contasDisponibilidades(); track c.codigo) {
+                    <option [value]="c.codigo">{{ c.codigo }} - {{ c.nome }}</option>
+                  }
+                } @else {
+                  <option value="1.1.01">1.1.01 - Caixa Geral</option>
+                  <option value="1.1.02">1.1.02 - Bancos Conta Movimento</option>
+                  <option value="2.1.01">2.1.01 - Fornecedores a Pagar</option>
+                }
+              </select>
+            </label>
+
+            <label>
+              Documento / NF (opcional)
+              <input
+                type="text"
+                name="documento"
+                [(ngModel)]="formCadastro.documento"
+                placeholder="Ex.: NF-1045"
+              />
+            </label>
+          </div>
+        }
+
+        <div class="ai-modal-acoes">
+          <button
+            class="fs-botao"
+            type="button"
+            (click)="fecharModalCadastro()"
+            [disabled]="salvandoCadastro()"
+          >
+            Cancelar
+          </button>
+          <button class="fs-botao fs-primario" type="submit" [disabled]="salvandoCadastro()">
+            {{ salvandoCadastro() ? 'Salvando...' : 'Cadastrar ativo' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
+
+<!-- MODAL: APURAÇÃO DE DEPRECIAÇÃO MENSAL -->
+@if (modalDepreciacaoAberto()) {
+  <div class="ai-modal-backdrop" (click)="fecharModalDepreciacao()">
+    <div class="ai-modal" (click)="$event.stopPropagation()">
+      <h2>Apurar depreciação mensal</h2>
+      <p>
+        Calcula a quota linear mensal para todos os bens ativos elegíveis e gera o lançamento
+        consolidado no Livro Diário.
+      </p>
+
+      @if (erroDepreciacao()) {
+        <div class="ai-modal-erro">{{ erroDepreciacao() }}</div>
+      }
+
+      <form class="ai-modal-form" (ngSubmit)="executarDepreciacao()">
+        <div class="ai-modal-grid">
+          <label>
+            Data do lançamento *
+            <input
+              type="date"
+              name="dataDepreciacao"
+              [(ngModel)]="formDepreciacao.data"
+              required
+            />
+          </label>
+
+          <label>
+            Competência (MM/AAAA)
+            <input
+              type="text"
+              name="competencia"
+              [(ngModel)]="formDepreciacao.competencia"
+              placeholder="12/2026"
+            />
+          </label>
+        </div>
+
+        <label>
+          Histórico personalizado (opcional)
+          <input
+            type="text"
+            name="historicoDepreciacao"
+            [(ngModel)]="formDepreciacao.historico"
+            placeholder="Ex.: Apuração de depreciação mensal (12/2026)"
+          />
+        </label>
+
+        <div class="ai-modal-acoes">
+          <button
+            class="fs-botao"
+            type="button"
+            (click)="fecharModalDepreciacao()"
+            [disabled]="processandoDepreciacao()"
+          >
+            Cancelar
+          </button>
+          <button
+            class="fs-botao fs-primario"
+            type="submit"
+            [disabled]="processandoDepreciacao()"
+          >
+            {{ processandoDepreciacao() ? 'Processando...' : 'Executar depreciação' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
+
+<!-- MODAL: BAIXA DE ATIVO IMOBILIZADO -->
+@if (ativoParaBaixa(); as ativo) {
+  <div class="ai-modal-backdrop" (click)="fecharModalBaixa()">
+    <div class="ai-modal" (click)="$event.stopPropagation()">
+      <h2>Baixar ativo imobilizado</h2>
+      <p>
+        Baixa do bem <strong>{{ ativo.codigo }} - {{ ativo.nome }}</strong>. A depreciação
+        acumulada de <strong>{{ formatarMoeda(ativo.depreciacaoAcumulada) }}</strong> será estornada
+        e o saldo líquido de <strong>{{ formatarMoeda(ativo.valorContabilLiquido) }}</strong> será
+        apropriado na conta de resultado abaixo.
+      </p>
+
+      @if (erroBaixa()) {
+        <div class="ai-modal-erro">{{ erroBaixa() }}</div>
+      }
+
+      <form class="ai-modal-form" (ngSubmit)="confirmarBaixa()">
+        <div class="ai-modal-grid">
+          <label>
+            Data da baixa *
+            <input
+              type="date"
+              name="dataBaixa"
+              [(ngModel)]="formBaixa.dataBaixa"
+              required
+            />
+          </label>
+
+          <label>
+            Conta de contrapartida (D)
+            <select
+              name="contaContrapartidaBaixaCodigo"
+              [(ngModel)]="formBaixa.contaContrapartidaBaixaCodigo"
+            >
+              @if (contasDespesa().length > 0) {
+                @for (c of contasDespesa(); track c.codigo) {
+                  <option [value]="c.codigo">{{ c.codigo }} - {{ c.nome }}</option>
+                }
+              } @else {
+                <option value="3.2.03">3.2.03 - Despesa com Depreciação</option>
+              }
+            </select>
+          </label>
+        </div>
+
+        <label>
+          Histórico da baixa (opcional)
+          <input
+            type="text"
+            name="historicoBaixa"
+            [(ngModel)]="formBaixa.historico"
+            placeholder="Ex.: Baixa por obsolescência / descarte"
+          />
+        </label>
+
+        <div class="ai-modal-acoes">
+          <button
+            class="fs-botao"
+            type="button"
+            (click)="fecharModalBaixa()"
+            [disabled]="processandoBaixa()"
+          >
+            Cancelar
+          </button>
+          <button class="fs-botao ai-btn-perigo" type="submit" [disabled]="processandoBaixa()">
+            {{ processandoBaixa() ? 'Baixando...' : 'Confirmar baixa' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}

@@ -207,6 +207,15 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./pages/estoque/estoque').then((m) => m.Estoque),
       },
+
+      // ATIVOS IMOBILIZADOS
+      {
+        path: 'ativos-imobilizados',
+        loadComponent: () =>
+          import('./pages/ativos-imobilizados/ativos-imobilizados').then(
+            (m) => m.AtivosImobilizados,
+          ),
+      },
     ],
   },
 ];
