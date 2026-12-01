@@ -1,3 +1,6 @@
+@if (estoque.carregando()) { <p role="status">Carregando estoque...</p> }
+@if (estoque.erro()) { <p role="alert">{{ estoque.erro() }}</p><button type="button" (click)="estoque.atualizar()">Tentar novamente</button> }
+@if (estoque.aviso()) { <p role="status">{{ estoque.aviso() }}</p> }
 <header class="est-cabecalho">
   <div>
     <small>FINANSYS / ESCRITURAÇÃO</small>
@@ -67,9 +70,9 @@
           @for (item of produtos(); track item.id) {
             <tr>
               <td class="est-destaque-roxo">{{ item.nome }}</td>
-              <td>{{ item.quantidade }} un.</td>
+              <td>{{ item.quantidadeAtual }} {{ item.unidade }}</td>
               <td>
-                {{ item.custoUnitarioMedio | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }}
+                {{ item.custoMedio | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }}
               </td>
               <td>
                 {{ custoTotalProduto(item) | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }}

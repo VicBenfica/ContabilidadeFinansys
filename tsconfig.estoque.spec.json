@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "include": [
+    "src/app/shared/services/estoque.service.spec.ts",
+    "src/app/pages/estoque/estoque.spec.ts",
+    "src/app/pages/novo-produto/novo-produto.spec.ts",
+    "src/app/pages/registrar-compra/registrar-compra.spec.ts",
+    "src/app/pages/registrar-venda/registrar-venda.spec.ts",
+    "src/app/pages/movimentacoes-estoque/movimentacoes-estoque.spec.ts"
+  ]
+}

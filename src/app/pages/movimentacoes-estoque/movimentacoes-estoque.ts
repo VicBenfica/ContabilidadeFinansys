@@ -1,51 +1,9 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, signal, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { EstoqueService } from '../../shared/services/estoque.service';
 import { Card } from '../../shared/components/card/card';
-
-export interface ProdutoFiltroEstoque {
-  id: string;
-  nome: string;
-}
-
-export interface RegistroMovimentacaoEstoque {
-  referencia: string;
-  produtoId: string;
-  dataIso: string;
-  dataExibicao: string;
-  movimento: 'Compra' | 'Venda';
-  variacao: number;
-  custo: number;
-  saldoApos: number;
-}
-
-const PRODUTOS_OPCOES: ProdutoFiltroEstoque[] = [
-  { id: 'prod-1', nome: 'Caderno' },
-];
-
-const MOVIMENTACOES_HISTORICO: RegistroMovimentacaoEstoque[] = [
-  {
-    referencia: '902',
-    produtoId: 'prod-1',
-    dataIso: '2026-11-14',
-    dataExibicao: '14/11/2026',
-    movimento: 'Compra',
-    variacao: 10,
-    custo: 100,
-    saldoApos: 10,
-  },
-  {
-    referencia: '903',
-    produtoId: 'prod-1',
-    dataIso: '2026-11-15',
-    dataExibicao: '15/11/2026',
-    movimento: 'Venda',
-    variacao: -4,
-    custo: 40,
-    saldoApos: 6,
-  },
-];
 
 @Component({
   selector: 'app-movimentacoes-estoque',
@@ -55,22 +13,22 @@ const MOVIMENTACOES_HISTORICO: RegistroMovimentacaoEstoque[] = [
   styleUrl: './movimentacoes-estoque.css',
 })
 export class MovimentacoesEstoque {
-  readonly produtos = signal<ProdutoFiltroEstoque[]>(PRODUTOS_OPCOES);
-  readonly registros = signal<RegistroMovimentacaoEstoque[]>(
-    MOVIMENTACOES_HISTORICO,
-  );
-
-  filtros = {
-    produtoId: 'prod-1',
-    dataInicial: '2026-11-01',
-    dataFinal: '2026-11-30',
-  };
+  readonly estoque = inject(EstoqueService);
+  readonly produtos = this.estoque.produtos;
+  readonly registros = computed(() => this.estoque.movimentacoes().map(m => ({
+    referencia: String(m.lancamentoId), produtoId: String(m.produtoId), dataIso: m.data.slice(0, 10),
+    dataExibicao: m.data.slice(0, 10).split('-').reverse().join('/'),
+    movimento: m.tipo === 'ENTRADA' ? 'Compra' : 'Venda',
+    variacao: m.tipo === 'ENTRADA' ? m.quantidade : -m.quantidade, custo: m.valorTotal
+  })));
+  filtros = { produtoId: '', dataInicial: '', dataFinal: '' };
+  erroFiltro = '';
 
   readonly filtrosAplicados = signal({ ...this.filtros });
 
   readonly produtoSelecionadoNome = computed(() => {
     const id = this.filtrosAplicados().produtoId;
-    return this.produtos().find((p) => p.id === id)?.nome ?? 'Produto';
+    return this.produtos().find((p) => String(p.id) === id)?.nome ?? 'todos os produtos';
   });
 
   readonly tituloCard = computed(
@@ -88,6 +46,10 @@ export class MovimentacoesEstoque {
   });
 
   aplicarFiltros(): void {
+    this.erroFiltro = '';
+    if (this.filtros.dataInicial && this.filtros.dataFinal && this.filtros.dataInicial > this.filtros.dataFinal) {
+      this.erroFiltro = 'A data final deve ser igual ou posterior à inicial.'; return;
+    }
     this.filtrosAplicados.set({ ...this.filtros });
   }
 

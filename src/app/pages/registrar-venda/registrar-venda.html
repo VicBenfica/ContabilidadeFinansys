@@ -1,3 +1,6 @@
+@if (estoque.carregando() || carregandoContas()) { <p role="status">Carregando produtos e contas...</p> }
+@if (estoque.erro()) { <p role="alert">{{ estoque.erro() }}</p> }
+@if (enviando()) { <p role="status">Registrando operação...</p> }
 <header class="rv-cabecalho">
   <small>FINANSYS / ESCRITURAÇÃO</small>
   <h1>Registrar venda</h1>
@@ -29,6 +32,7 @@
           (ngModelChange)="produtoId.set($event)"
           required
         >
+          <option value="">Selecione o produto</option>
           @for (prod of produtos(); track prod.id) {
             <option [value]="prod.id">{{ prod.nome }}</option>
           }
@@ -40,8 +44,8 @@
         <input
           type="number"
           name="quantidade"
-          min="1"
-          step="1"
+          min="0.0001"
+          step="0.0001"
           [ngModel]="quantidade()"
           (ngModelChange)="quantidade.set(+$event)"
           required
@@ -65,7 +69,7 @@
   <section class="rv-card" aria-labelledby="rv-etapa-2">
     <h2 id="rv-etapa-2">2. Distribuição do valor</h2>
     <p class="rv-subtitulo">
-      Separe a parte à vista e a vencer no curto e no longo prazo conforme os vencimentos.
+      Informe o valor integral em uma modalidade. Pagamentos mistos não são suportados.
     </p>
 
     <div class="rv-grid-valores">
@@ -132,10 +136,15 @@
     </div>
   </section>
 
+<section class="rv-card"><h2>Contas contábeis</h2><p>Escolha a conta correspondente à modalidade de pagamento ou recebimento informada.</p><div class="rv-grid-dados"><label>Conta de estoque<select name="contaEstoque" [ngModel]="contaEstoque()" (ngModelChange)="contaEstoque.set($event)" required><option value="">Selecione a conta</option>@for (conta of contas(); track conta.codigo) { <option [value]="conta.codigo">{{ conta.codigo }} - {{ conta.nome }}</option> }</select></label>
+<label>Conta de recebimento<select name="contaContrapartida" [ngModel]="contaContrapartida()" (ngModelChange)="contaContrapartida.set($event)" required><option value="">Selecione a conta</option>@for (conta of contas(); track conta.codigo) { <option [value]="conta.codigo">{{ conta.codigo }} - {{ conta.nome }}</option> }</select></label>
+<label>Conta de CMV<select name="contaCmv" [ngModel]="contaCmv()" (ngModelChange)="contaCmv.set($event)" required><option value="">Selecione a conta</option>@for (conta of contas(); track conta.codigo) { <option [value]="conta.codigo">{{ conta.codigo }} - {{ conta.nome }}</option> }</select></label>
+<label>Conta de receita<select name="contaReceita" [ngModel]="contaReceita()" (ngModelChange)="contaReceita.set($event)" required><option value="">Selecione a conta</option>@for (conta of contas(); track conta.codigo) { <option [value]="conta.codigo">{{ conta.codigo }} - {{ conta.nome }}</option> }</select></label>
+<label>Documento (opcional)<input name="documento" [ngModel]="documento()" (ngModelChange)="documento.set($event)" /></label></div></section>
   <section class="rv-card" aria-labelledby="rv-etapa-3">
     <h2 id="rv-etapa-3">3. Prévia da contabilização</h2>
     <p class="rv-subtitulo">
-      Débitos: Caixa, Clientes e CMV. Créditos: Receita de vendas e Estoque.
+      Débitos: contas selecionadas de recebimento e CMV. Créditos: contas selecionadas de receita e estoque. O CMV definitivo é apurado pelo servidor.
     </p>
 
     <div
@@ -145,7 +154,7 @@
     >
       @if (!saldoSuficiente()) {
         Estoque insuficiente: saldo disponível de
-        {{ produtoSelecionado()?.saldoDisponivel ?? 0 }} un.
+        {{ produtoSelecionado()?.quantidadeAtual ?? 0 }} un.
       } @else if (!partidasFechadas()) {
         Diferença na distribuição: total
         {{ valorTotal() | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }} e distribuído
@@ -166,7 +175,7 @@
   <div class="rv-rodape-acoes">
     <a class="fs-botao rv-btn-cancelar" routerLink="/estoque">Cancelar</a>
 
-    <button class="fs-botao rv-btn-confirmar" type="submit">
+    <button class="fs-botao rv-btn-confirmar" type="submit" [disabled]="enviando() || concluido() || estoque.carregando() || carregandoContas()">
       Contabilizar venda
     </button>
   </div>

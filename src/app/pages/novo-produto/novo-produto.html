@@ -1,3 +1,5 @@
+@if (!empresa.empresaAtual()) { <p role="alert">Selecione uma empresa ativa.</p> }
+@if (enviando()) { <p role="status">Cadastrando produto...</p> }
 <header class="np-cabecalho">
   <small>FINANSYS / ESCRITURAÇÃO</small>
   <h1>Novo produto</h1>
@@ -12,6 +14,7 @@
 
   <form class="np-formulario" (ngSubmit)="cadastrarProduto()">
     <div class="np-grid-campos">
+      <label>Código do produto<input name="codigo" [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" required /></label>
       <label>
         Nome do produto
         <input
@@ -46,7 +49,7 @@
     <div class="np-acoes">
       <a class="fs-botao np-btn-cancelar" routerLink="/estoque">Cancelar</a>
 
-      <button class="fs-botao np-btn-confirmar" type="submit">
+      <button class="fs-botao np-btn-confirmar" type="submit" [disabled]="enviando() || concluido() || !empresa.empresaAtual()">
         Cadastrar produto
       </button>
     </div>
