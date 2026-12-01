@@ -1,151 +1,111 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject, effect } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Card } from '../../shared/components/card/card';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  LancamentosService,
+  LancamentoContabil,
+  NaturezaPartida
+} from '../../shared/services/lancamentos.service';
 import { EmpresasService } from '../../shared/services/empresas.service';
-import { LancamentosService, type Lancamento, type Natureza} from '../../shared/services/lancamentos.service';
+import { PlanoContasService, ContaContabil } from '../../shared/services/plano-contas.service';
+import { Card } from '../../shared/components/card/card';
 
-
-interface PartidaEmEdicao {
+interface LinhaNovaPartida {
   id: number;
+  natureza: NaturezaPartida;
   conta: string;
-  natureza: Natureza;
   valor: number | null;
 }
+
 @Component({
   selector: 'app-livro-diario',
-  imports: [Card, FormsModule, RouterLink],
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink, Card],
   templateUrl: './livro-diario.html',
-  styleUrl: './livro-diario.css',
+  styleUrl: './livro-diario.css'
 })
-export class LivroDiario {
-  private readonly empresas = inject(EmpresasService);
-  private proximaLinha = 0;
-  private readonly rota = inject(ActivatedRoute);
-  private readonly router = inject(Router);
-  private readonly lancamentosService = inject(LancamentosService);
+export class LivroDiario implements OnInit {
+  readonly lancamentosService: LancamentosService = inject(LancamentosService);
+  readonly empresas: EmpresasService = inject(EmpresasService);
+  readonly planoContas: PlanoContasService = inject(PlanoContasService);
+  private readonly route: ActivatedRoute = inject(ActivatedRoute);
+  private readonly router: Router = inject(Router);
 
-
-  private readonly parametros = toSignal(this.rota.queryParamMap, {
-    initialValue: this.rota.snapshot.queryParamMap,
-  });
-
-  get exibirFormulario(): boolean {
-    return this.parametros().get('novo') === '1' || !this.temMovimentacao;
-  }
-
-  private readonly moeda = new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
-
+  exibirFormulario = false;
+  exibirExemplo = false;
+  salvando = false;
+  erroFiltro = '';
+  erroContabilizar = '';
 
   filtros = {
-    inicio: '2026-11-01',
-    fim: '2026-11-30',
-    exibirEstornos: true,
+    inicio: '',
+    fim: '',
+    exibirEstornos: true
   };
 
-  filtrosAplicados = { ...this.filtros };
-  erroFiltro = '';
-  lancamentoAberto: string | null = null;
-
-  dataLancamento = '';
+  dataLancamento = new Date().toISOString().slice(0, 10);
   historicoNovo = '';
-  exibirExemplo = false;
+  private proximoIdLinha = 3;
 
-  partidasNovas: PartidaEmEdicao[] = [
-    this.criarLinha('Débito'),
-    this.criarLinha('Crédito'),
+  partidasNovas: LinhaNovaPartida[] = [
+    { id: 1, natureza: 'Débito', conta: '', valor: null },
+    { id: 2, natureza: 'Crédito', conta: '', valor: null }
   ];
 
-  private get historicoDaEmpresa(): Lancamento[] {
-    const id = this.empresas.selecionada()?.id;
-    return id === undefined ? [] : this.lancamentosService.listar(id);
+  constructor() {
+    effect(() => {
+      const id = this.empresas.selecionada()?.id;
+      if (id && this.planoContas.contas().length === 0) {
+        this.planoContas.listar(id).subscribe();
+      }
+    });
+  }
+
+  get contasAnaliticas(): ContaContabil[] {
+    return this.planoContas.contas().filter((c) => c.tipo === 'Analítica');
   }
 
   get temMovimentacao(): boolean {
-    return this.historicoDaEmpresa.length > 0;
-  }
-
-  get lancamentos(): Lancamento[] {
-    const { inicio, fim, exibirEstornos } = this.filtrosAplicados;
-
-    return this.historicoDaEmpresa.filter(
-      (item) =>
-        (!inicio || item.data >= inicio) &&
-        (!fim || item.data <= fim) &&
-        (exibirEstornos || !item.estorno),
-    );
+    return this.lancamentosService.lancamentos().length > 0;
   }
 
   get periodo(): string {
-    const { inicio, fim } = this.filtrosAplicados;
-
-    if (inicio === '2026-11-01' && fim === '2026-11-30') {
-      return 'Novembro de 2026';
+    if (this.filtros.inicio && this.filtros.fim) {
+      return `${this.formatarData(this.filtros.inicio)} a ${this.formatarData(this.filtros.fim)}`;
     }
-
-    if (inicio && inicio === fim) return this.formatarData(inicio);
-    if (inicio && fim) {
-      return `${this.formatarData(inicio)} a ${this.formatarData(fim)}`;
+    if (this.filtros.inicio) {
+      return `A partir de ${this.formatarData(this.filtros.inicio)}`;
     }
-    if (inicio) return `A partir de ${this.formatarData(inicio)}`;
-    if (fim) return `Até ${this.formatarData(fim)}`;
-
+    if (this.filtros.fim) {
+      return `Até ${this.formatarData(this.filtros.fim)}`;
+    }
     return 'Todos os períodos';
   }
 
-  aplicarFiltros(): void {
-    const { inicio, fim } = this.filtros;
-
-    if (inicio && fim && inicio > fim) {
-      this.erroFiltro = 'A data inicial não pode ser posterior à data final.';
-      return;
+  get lancamentos(): LancamentoContabil[] {
+    const todos = this.lancamentosService.lancamentos();
+    if (this.filtros.exibirEstornos) {
+      return todos;
     }
-
-    this.erroFiltro = '';
-    this.filtrosAplicados = { ...this.filtros };
-    this.lancamentoAberto = null;
-  }
-
-  alternarPartidas(numero: string): void {
-    this.lancamentoAberto = this.lancamentoAberto === numero ? null : numero;
-  }
-
-  private criarLinha(natureza: Natureza): PartidaEmEdicao {
-    return { id: this.proximaLinha++, natureza, conta: '', valor: null };
-  }
-
-  adicionarPartida(): void {
-    this.partidasNovas = [...this.partidasNovas, this.criarLinha('Débito')];
-  }
-
-  removerPartida(id: number): void {
-    if (this.partidasNovas.length <= 2) return;
-
-    this.partidasNovas = this.partidasNovas.filter((linha) => linha.id !== id);
-  }
-
-
-
-  private somarCentavos(natureza: Natureza): number {
-    return this.partidasNovas
-      .filter((linha) => linha.natureza === natureza)
-      .reduce((total, linha) => total + this.emCentavos(linha.valor), 0);
+    return todos.filter((l) => !l.estorno && !l.estornado);
   }
 
   get debitosCentavos(): number {
-    return this.somarCentavos('Débito');
+    return Math.round(
+      this.partidasNovas
+        .filter((p) => p.natureza === 'Débito')
+        .reduce((acc, p) => acc + (Number(p.valor) || 0), 0) * 100
+    );
   }
-private emCentavos(valor: number | null): number {
-  if (valor === null || !Number.isFinite(valor)) return 0;
 
-  return Math.round(valor * 100);
-}
   get creditosCentavos(): number {
-    return this.somarCentavos('Crédito');
+    return Math.round(
+      this.partidasNovas
+        .filter((p) => p.natureza === 'Crédito')
+        .reduce((acc, p) => acc + (Number(p.valor) || 0), 0) * 100
+    );
   }
 
   get diferencaCentavos(): number {
@@ -153,64 +113,153 @@ private emCentavos(valor: number | null): number {
   }
 
   get podeContabilizar(): boolean {
-    return Boolean(
-      this.empresas.selecionada() &&
-      this.dataLancamento &&
-      this.historicoNovo.trim() &&
+    return (
+      !this.salvando &&
+      Boolean(this.dataLancamento) &&
+      this.historicoNovo.trim().length > 0 &&
       this.debitosCentavos > 0 &&
       this.diferencaCentavos === 0 &&
-      this.partidasNovas.every(
-        (linha) => linha.conta.trim() && this.emCentavos(linha.valor) > 0,
-      ),
+      this.partidasNovas.every((p) => p.conta.trim().length > 0 && (Number(p.valor) || 0) > 0)
     );
   }
 
-  contabilizar(): void {
+  ngOnInit(): void {
+    this.route.queryParamMap.subscribe((params) => {
+      this.exibirFormulario = params.get('novo') === '1' || params.get('novo') === 'true';
+    });
+
+    const id = this.empresas.selecionada()?.id;
+    if (id) {
+      if (this.planoContas.contas().length === 0) {
+        this.planoContas.listar(id).subscribe();
+      }
+      this.aplicarFiltros();
+    }
+  }
+
+  aplicarFiltros(): void {
+    this.erroFiltro = '';
+    if (this.filtros.inicio && this.filtros.fim && this.filtros.inicio > this.filtros.fim) {
+      this.erroFiltro = 'A data inicial não pode ser maior que a data final.';
+      return;
+    }
+
     const empresa = this.empresas.selecionada();
-    if (!empresa || !this.podeContabilizar) return;
+    if (!empresa?.id) return;
 
-    const maiorNumero = this.historicoDaEmpresa.reduce(
-      (maior, item) => Math.max(maior, Number(item.numero)),
-      0,
-    );
+    this.lancamentosService
+      .listar(
+        {
+          dataInicio: this.filtros.inicio || undefined,
+          dataFim: this.filtros.fim || undefined
+        },
+        empresa.id
+      )
+      .subscribe({
+        error: (err: HttpErrorResponse) => {
+          this.erroFiltro = err.error?.mensagem || err.error?.erro || 'Erro ao filtrar lançamentos.';
+        }
+      });
+  }
 
-    const novo: Lancamento = {
-      numero: String(maiorNumero + 1).padStart(3, '0'),
-      data: this.dataLancamento,
-      historico: this.historicoNovo.trim(),
-      resumo: `${this.partidasNovas.length} partidas — ver detalhe`,
-      valor: this.debitosCentavos / 100,
-      partidas: this.partidasNovas.map((linha) => ({
-        conta: linha.conta.trim(),
-        natureza: linha.natureza,
-        valor: this.emCentavos(linha.valor) / 100,
-      })),
-    };
-
-    this.lancamentosService.adicionar(empresa.id, novo);
-
-    this.filtros = { ...this.filtros, inicio: novo.data, fim: novo.data };
-    this.aplicarFiltros();
-    this.lancamentoAberto = novo.numero;
-
-    this.dataLancamento = '';
-    this.historicoNovo = '';
-    this.partidasNovas = [this.criarLinha('Débito'), this.criarLinha('Crédito')];
-    this.exibirExemplo = false;
-
-    void this.router.navigate([], {
-      relativeTo: this.rota,
-      queryParams: { novo: null },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
+  adicionarPartida(): void {
+    const diffReais = this.diferencaCentavos / 100;
+    this.partidasNovas.push({
+      id: this.proximoIdLinha++,
+      natureza: this.debitosCentavos > this.creditosCentavos ? 'Crédito' : 'Débito',
+      conta: '',
+      valor: diffReais > 0 ? diffReais : null
     });
   }
 
-  formatarData(data: string): string {
-    return data.split('-').reverse().join('/');
+  removerPartida(id: number): void {
+    if (this.partidasNovas.length > 2) {
+      this.partidasNovas = this.partidasNovas.filter((p) => p.id !== id);
+    }
+  }
+
+  contabilizar(): void {
+    this.erroContabilizar = '';
+
+    const empresa = this.empresas.selecionada();
+    if (!empresa?.id) {
+      this.erroContabilizar = 'Selecione uma empresa ativa antes de contabilizar.';
+      return;
+    }
+
+    if (this.diferencaCentavos !== 0 || this.debitosCentavos <= 0) {
+      this.erroContabilizar = 'Os débitos e créditos devem ser iguais e maiores que zero.';
+      return;
+    }
+
+    const partidasResolvidas: Array<{ contaCodigo: string; natureza: NaturezaPartida; valor: number }> = [];
+
+    for (const linha of this.partidasNovas) {
+      const termo = linha.conta.trim();
+      const contaEncontrada = this.planoContas.contas().find(
+        (c) =>
+          c.codigo.toLowerCase() === termo.toLowerCase() ||
+          c.nome.toLowerCase() === termo.toLowerCase() ||
+          `${c.codigo} — ${c.nome}`.toLowerCase() === termo.toLowerCase()
+      );
+
+      if (!contaEncontrada) {
+        this.erroContabilizar = `Conta "${termo}" não encontrada no Plano de Contas. Informe o código exato (ex.: 1.1.01).`;
+        return;
+      }
+
+      if (contaEncontrada.tipo === 'Sintética') {
+        this.erroContabilizar = `A conta ${contaEncontrada.codigo} (${contaEncontrada.nome}) é sintética e não aceita lançamentos.`;
+        return;
+      }
+
+      partidasResolvidas.push({
+        contaCodigo: contaEncontrada.codigo,
+        natureza: linha.natureza,
+        valor: Number(linha.valor)
+      });
+    }
+
+    this.salvando = true;
+
+    this.lancamentosService
+      .criar(
+        {
+          data: this.dataLancamento,
+          historico: this.historicoNovo,
+          partidas: partidasResolvidas
+        },
+        empresa.id
+      )
+      .subscribe({
+        next: () => {
+          this.salvando = false;
+          this.historicoNovo = '';
+          this.partidasNovas = [
+            { id: 1, natureza: 'Débito', conta: '', valor: null },
+            { id: 2, natureza: 'Crédito', conta: '', valor: null }
+          ];
+          this.router.navigate(['/livro-diario'], { queryParams: { novo: null } });
+        },
+        error: (err: HttpErrorResponse) => {
+          this.salvando = false;
+          const detalhe = err.error?.detalhes?.[0]?.message;
+          this.erroContabilizar =
+            detalhe || err.error?.mensagem || err.error?.erro || 'Erro ao contabilizar lançamento.';
+        }
+      });
+  }
+
+  formatarData(iso: string): string {
+    if (!iso) return '—';
+    const [ano, mes, dia] = iso.slice(0, 10).split('-');
+    return dia && mes && ano ? `${dia}/${mes}/${ano}` : iso;
   }
 
   formatarValor(valor: number): string {
-    return this.moeda.format(valor);
+    return (Number(valor) || 0).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL'
+    });
   }
 }

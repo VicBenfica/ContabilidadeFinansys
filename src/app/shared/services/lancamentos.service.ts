@@ -1,145 +1,255 @@
-import { Injectable } from '@angular/core';
-export type Natureza = 'Débito' | 'Crédito';
+import { Injectable, inject, signal, effect } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable, map, of, tap, catchError, throwError } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { EmpresasService } from './empresas.service';
+import { PlanoContasService } from './plano-contas.service';
 
-interface Partida {
-    codigo?: string;
-    conta: string;
-    natureza: Natureza;
-    valor: number;
+export type NaturezaPartida = 'Débito' | 'Crédito';
+
+export interface PartidaContabil {
+  id?: number;
+  codigo?: string;
+  contaCodigo: string;
+  conta: string;
+  natureza: NaturezaPartida;
+  valor: number;
 }
 
-export interface Lancamento {
-    numero: string;
-    data: string;
-    historico: string;
-    resumo: string;
-    valor: number;
-    estorno?: boolean;
-    estornoDe?: string;
-    notaEstoque?: string;
-    partidas: Partida[];
+export interface LancamentoContabil {
+  id: number;
+  numero: string;
+  data: string;
+  historico: string;
+  documento?: string | null;
+  estorno: boolean;
+  estornado: boolean;
+  lancamentoOriginalId?: number | null;
+  partidas: PartidaContabil[];
+  valor: number;
+  resumo: string;
+  notaEstoque?: string;
 }
 
-@Injectable({ providedIn: 'root' })
+export type Lancamento = LancamentoContabil;
+
+export interface FiltroLancamentos {
+  dataInicio?: string;
+  dataFim?: string;
+}
+
+@Injectable({
+  providedIn: 'root'
+})
 export class LancamentosService {
-    private readonly novosPorEmpresa = new Map<number, Lancamento[]>();
+  private readonly http: HttpClient = inject(HttpClient);
+  private readonly empresasService: EmpresasService = inject(EmpresasService);
+  private readonly planoContasService: PlanoContasService = inject(PlanoContasService);
 
-    private readonly lancamentosDemo: Lancamento[] = [
-        {
-            numero: '004',
-            data: '2026-11-16',
-            historico: 'Pagamento de despesa',
-            resumo: 'Despesa / Caixa',
-            valor: 25,
-            partidas: [
-                { conta: 'Despesas operacionais', natureza: 'Débito', valor: 25 },
-                { conta: 'Caixa', natureza: 'Crédito', valor: 25 },
-            ],
-        },
-        {
-            numero: '003',
-            data: '2026-11-16',
-            historico: 'Venda de 4 cadernos',
-            resumo: '6 partidas — ver detalhe',
-            valor: 80,
-            notaEstoque: 'Estoque: saída de 4 unidades de Caderno · 6 unidades restantes.',
-            partidas: [
-                { codigo: '1.1.01', conta: 'Caixa', natureza: 'Débito', valor: 20 },
-                { codigo: '1.1.03', conta: 'Clientes de curto prazo', natureza: 'Débito', valor: 30 },
-                { codigo: '1.2.01', conta: 'Clientes de longo prazo', natureza: 'Débito', valor: 30 },
-                { codigo: '4.1', conta: 'Receita de vendas', natureza: 'Crédito', valor: 80 },
-                { codigo: '5.1', conta: 'Custo das mercadorias vendidas', natureza: 'Débito', valor: 40 },
-                { codigo: '1.1.04', conta: 'Estoque de mercadorias', natureza: 'Crédito', valor: 40 },
-            ],
-        },
-        {
-            numero: '002',
-            data: '2026-11-14',
-            historico: 'Compra de 10 cadernos',
-            resumo: 'Estoque / Caixa',
-            valor: 100,
-            partidas: [
-                { conta: 'Estoque', natureza: 'Débito', valor: 100 },
-                { conta: 'Caixa', natureza: 'Crédito', valor: 100 },
-            ],
-        },
-        {
-            numero: '001',
-            data: '2026-11-12',
-            historico: 'Saldos de abertura',
-            resumo: 'Caixa / Capital',
-            valor: 1000,
-            partidas: [
-                { conta: 'Caixa', natureza: 'Débito', valor: 1000 },
-                { conta: 'Capital social', natureza: 'Crédito', valor: 1000 },
-            ],
-        },
-    ];
+  readonly lancamentos = signal<LancamentoContabil[]>([]);
+  readonly carregando = signal<boolean>(false);
 
-    listar(empresaId: number): Lancamento[] {
-        const demonstracao = empresaId === 1 ? this.lancamentosDemo : [];
-        const novos = this.novosPorEmpresa.get(empresaId) ?? [];
+  constructor() {
+    effect(() => {
+      const empresa = this.empresasService.selecionada();
+      if (empresa?.id) {
+        this.listar({}, empresa.id).subscribe({
+          error: () => this.lancamentos.set([])
+        });
+      } else {
+        this.lancamentos.set([]);
+      }
+    });
+  }
 
-        return [...novos, ...demonstracao].sort(
-            (a, b) =>
-                b.data.localeCompare(a.data) || Number(b.numero) - Number(a.numero),
-        );
+  private urlBase(empresaId?: number): string {
+    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    if (!id) {
+      throw new Error('Nenhuma empresa ativa selecionada.');
     }
-    buscarEstorno(empresaId: number, numeroOriginal: string): Lancamento | undefined {
-        return this.listar(empresaId).find(
-            (item) => item.estorno === true && item.estornoDe === numeroOriginal,
-        );
+    return `${environment.apiUrl}/empresas/${id}/lancamentos`;
+  }
+
+  listar(empresaId: number): LancamentoContabil[];
+  listar(filtros?: FiltroLancamentos, empresaId?: number): Observable<LancamentoContabil[]>;
+  listar(
+    filtrosOuEmpresaId: FiltroLancamentos | number = {},
+    empresaId?: number
+  ): Observable<LancamentoContabil[]> | LancamentoContabil[] {
+    if (typeof filtrosOuEmpresaId === 'number') {
+      const id = filtrosOuEmpresaId;
+      if (!id) return [];
+      if (this.lancamentos().length === 0 && !this.carregando()) {
+        this.listar({}, id).subscribe();
+      }
+      return this.lancamentos();
     }
 
-    registrarEstorno(
-        empresaId: number,
-        numeroOriginal: string,
-        data: string,
-        motivo: string,
-    ): Lancamento | undefined {
-        const original = this.buscar(empresaId, numeroOriginal);
-        const justificativa = motivo.trim();
+    const filtros: FiltroLancamentos = filtrosOuEmpresaId;
+    const id = empresaId ?? this.empresasService.selecionada()?.id;
 
-        if (
-            !original ||
-            original.estorno ||
-            !data ||
-            data < original.data ||
-            !justificativa ||
-            this.buscarEstorno(empresaId, numeroOriginal)
-        ) {
-            return undefined;
-        }
+    if (!id) {
+      this.lancamentos.set([]);
+      return of([]);
+    }
 
-        const maiorNumero = this.listar(empresaId).reduce(
-            (maior, item) => Math.max(maior, Number(item.numero)),
-            0,
-        );
+    let params = new HttpParams();
+    if (filtros.dataInicio) {
+      params = params.set('dataInicio', filtros.dataInicio);
+    }
+    if (filtros.dataFim) {
+      params = params.set('dataFim', filtros.dataFim);
+    }
 
-        const estorno: Lancamento = {
-            numero: String(maiorNumero + 1).padStart(3, '0'),
-            data,
-            historico: `Estorno do lançamento #${original.numero} — ${justificativa}`,
-            resumo: `Reversão do lançamento #${original.numero}`,
-            valor: original.valor,
-            estorno: true,
-            estornoDe: original.numero,
-            partidas: original.partidas.map((partida) => ({
-                ...partida,
-                natureza: partida.natureza === 'Débito' ? 'Crédito' : 'Débito',
-            })),
+    this.carregando.set(true);
+    return this.http.get<any>(this.urlBase(id), { params }).pipe(
+      map((res) => {
+        const lista = Array.isArray(res) ? res : (res?.lancamentos ?? res?.data ?? []);
+        return lista.map((item: any) => this.mapearLancamento(item));
+      }),
+      tap((mapeados) => {
+        this.lancamentos.set(mapeados);
+        this.carregando.set(false);
+      }),
+      catchError((err) => {
+        this.carregando.set(false);
+        return throwError(() => err);
+      })
+    );
+  }
+
+  buscarPorId(lancamentoId: number, empresaId?: number): Observable<LancamentoContabil> {
+    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    return this.http.get<any>(`${this.urlBase(id)}/${lancamentoId}`).pipe(
+      map((res) => this.mapearLancamento(res?.lancamento ?? res))
+    );
+  }
+
+  criar(
+    dados: {
+      data: string;
+      historico: string;
+      documento?: string | null;
+      partidas: Array<{ contaCodigo: string; natureza?: string; tipo?: string; valor: number }>;
+    },
+    empresaId?: number
+  ): Observable<LancamentoContabil> {
+    const id = empresaId ?? this.empresasService.selecionada()?.id;
+
+    const payload = {
+      data: dados.data,
+      historico: dados.historico.trim(),
+      documento: dados.documento?.trim() || null,
+      partidas: dados.partidas.map((p) => {
+        const nat = String(p.tipo ?? p.natureza ?? 'DEBITO')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .toUpperCase();
+
+        return {
+          contaCodigo: String(p.contaCodigo).trim(),
+          tipo: nat === 'C' || nat.startsWith('CRED') ? 'CREDITO' : 'DEBITO',
+          valor: Number(Number(p.valor).toFixed(2))
         };
+      })
+    };
 
-        this.adicionar(empresaId, estorno);
-        return estorno;
-    }
+    return this.http.post<any>(this.urlBase(id), payload).pipe(
+      map((res) => this.mapearLancamento(res?.lancamento ?? res)),
+      tap((novo) => {
+        this.lancamentos.update((atual) => [novo, ...atual]);
+        if (id) {
+          this.planoContasService.listar(id).subscribe();
+          this.empresasService.listar().subscribe();
+        }
+      })
+    );
+  }
 
-    buscar(empresaId: number, numero: string): Lancamento | undefined {
-        return this.listar(empresaId).find((item) => item.numero === numero);
-    }
+  estornar(
+    original: LancamentoContabil,
+    dataEstorno: string,
+    motivo: string,
+    empresaId?: number
+  ): Observable<LancamentoContabil> {
+    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    const historico = `Estorno #${original.numero}: ${motivo.trim()}`;
 
-    adicionar(empresaId: number, lancamento: Lancamento): void {
-        const anteriores = this.novosPorEmpresa.get(empresaId) ?? [];
-        this.novosPorEmpresa.set(empresaId, [lancamento, ...anteriores]);
-    }
+    const partidasInvertidas = original.partidas.map((p) => ({
+      contaCodigo: p.contaCodigo,
+      tipo: p.natureza === 'Débito' ? 'CREDITO' : 'DEBITO',
+      valor: p.valor
+    }));
+
+    return this.criar(
+      {
+        data: dataEstorno,
+        historico,
+        documento: `EST-${original.numero}`,
+        partidas: partidasInvertidas
+      },
+      id
+    );
+  }
+
+  private mapearLancamento(raw: any): LancamentoContabil {
+    const contas = this.planoContasService.contas();
+    const partidasRaw = Array.isArray(raw.partidas) ? raw.partidas : [];
+
+    const partidas: PartidaContabil[] = partidasRaw.map((p: any) => {
+      const codigo = String(p.contaCodigo ?? p.conta_codigo ?? p.conta?.codigo ?? '');
+      const contaEncontrada = contas.find((c) => c.codigo === codigo);
+      const tipoRaw = String(p.tipo ?? p.natureza ?? 'DEBITO')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+      const nomeConta = p.contaNome ?? p.conta_nome ?? p.conta?.nome ?? contaEncontrada?.nome ?? codigo;
+
+      return {
+        id: p.id ? Number(p.id) : undefined,
+        codigo,
+        contaCodigo: codigo,
+        conta: nomeConta,
+        natureza: tipoRaw === 'C' || tipoRaw.startsWith('CRED') ? 'Crédito' : 'Débito',
+        valor: Number(p.valor ?? 0)
+      };
+    });
+
+    const totalDebito = Number(
+      partidas
+        .filter((p) => p.natureza === 'Débito')
+        .reduce((acc, p) => acc + p.valor, 0)
+        .toFixed(2)
+    );
+
+    const debitosTexto = partidas
+      .filter((p) => p.natureza === 'Débito')
+      .map((p) => `D: ${p.conta}`)
+      .join(', ');
+    const creditosTexto = partidas
+      .filter((p) => p.natureza === 'Crédito')
+      .map((p) => `C: ${p.conta}`)
+      .join(', ');
+
+    const historico = String(raw.historico ?? '');
+    const isEstorno =
+      Boolean(raw.estorno) ||
+      Boolean(raw.lancamentoOriginalId ?? raw.lancamento_original_id) ||
+      historico.toLowerCase().startsWith('estorno');
+
+    return {
+      id: Number(raw.id),
+      numero: String(raw.numero ?? raw.id),
+      data: String(raw.data ?? '').slice(0, 10),
+      historico,
+      documento: raw.documento ?? null,
+      estorno: isEstorno,
+      estornado: Boolean(raw.estornado ?? false),
+      lancamentoOriginalId: raw.lancamentoOriginalId ?? raw.lancamento_original_id ?? null,
+      partidas,
+      valor: totalDebito,
+      resumo: [debitosTexto, creditosTexto].filter(Boolean).join(' · ') || '—'
+    };
+  }
 }
