@@ -1,91 +1,98 @@
-import { Component, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, OnInit, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-
-import { Card } from '../../shared/components/card/card';
+import { HttpErrorResponse } from '@angular/common/http';
+import { LancamentosService, LancamentoContabil } from '../../shared/services/lancamentos.service';
 import { EmpresasService } from '../../shared/services/empresas.service';
-import {
-  LancamentosService,
-  type Lancamento,
-} from '../../shared/services/lancamentos.service';
+import { Card } from '../../shared/components/card/card';
 
 @Component({
   selector: 'app-lancamento-detalhe',
-  imports: [Card, RouterLink],
+  standalone: true,
+  imports: [CommonModule, RouterLink, Card],
   templateUrl: './lancamento-detalhe.html',
-  styleUrl: './lancamento-detalhe.css',
+  styleUrl: './lancamento-detalhe.css'
 })
-export class LancamentoDetalhe {
-  private readonly rota = inject(ActivatedRoute);
-  private readonly empresas = inject(EmpresasService);
-  private readonly lancamentos = inject(LancamentosService);
+export class LancamentoDetalhe implements OnInit {
+  private readonly lancamentosService: LancamentosService = inject(LancamentosService);
+  readonly empresas: EmpresasService = inject(EmpresasService);
+  private readonly route: ActivatedRoute = inject(ActivatedRoute);
 
-  private readonly parametros = toSignal(this.rota.paramMap, {
-    initialValue: this.rota.snapshot.paramMap,
-  });
+  numeroDetalhe = '';
+  lancamentoDetalhe: LancamentoContabil | null = null;
 
-  private readonly moeda = new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
-
-  get numeroDetalhe(): string {
-    return this.parametros().get('numero') ?? '';
-  }
-
-  get lancamentoDetalhe(): Lancamento | undefined {
+  ngOnInit(): void {
     const empresaId = this.empresas.selecionada()?.id;
+    this.numeroDetalhe =
+      this.route.snapshot.paramMap.get('numero') ||
+      this.route.snapshot.paramMap.get('id') ||
+      '';
 
-    return empresaId === undefined
-      ? undefined
-      : this.lancamentos.buscar(empresaId, this.numeroDetalhe);
-  }
+    if (!empresaId || !this.numeroDetalhe) return;
 
-  resumoDetalhe(lancamento: Lancamento) {
-    let debitos = 0;
-    let creditos = 0;
-    let valorVenda = 0;
-    let custoMercadoria = 0;
-    let venda = false;
+    const emCache = this.lancamentosService
+      .lancamentos()
+      .find((l) => l.numero === this.numeroDetalhe || String(l.id) === this.numeroDetalhe);
 
-    for (const partida of lancamento.partidas) {
-      const valor = this.emCentavos(partida.valor);
-
-      if (partida.natureza === 'Débito') {
-        debitos += valor;
-
-        if (partida.codigo === '5.1') {
-          custoMercadoria += valor;
-        }
-      } else {
-        creditos += valor;
-
-        if (partida.codigo === '4.1') {
-          venda = true;
-          valorVenda += valor;
-        }
-      }
+    if (emCache) {
+      this.lancamentoDetalhe = emCache;
     }
 
+    const idConsulta = emCache?.id ?? Number(this.numeroDetalhe);
+    if (!Number.isNaN(idConsulta)) {
+      this.lancamentosService.buscarPorId(idConsulta, empresaId).subscribe({
+        next: (detalhe) => {
+          this.lancamentoDetalhe = detalhe;
+        },
+        error: (_err: HttpErrorResponse) => {}
+      });
+    }
+  }
+
+  resumoDetalhe(lancamento: LancamentoContabil): {
+    venda: boolean;
+    valorVenda: number;
+    custoMercadoria: number;
+    debitos: number;
+    creditos: number;
+    diferenca: number;
+  } {
+    const debitos = Number(
+      lancamento.partidas
+        .filter((p) => p.natureza === 'Débito')
+        .reduce((acc, p) => acc + p.valor, 0)
+        .toFixed(2)
+    );
+    const creditos = Number(
+      lancamento.partidas
+        .filter((p) => p.natureza === 'Crédito')
+        .reduce((acc, p) => acc + p.valor, 0)
+        .toFixed(2)
+    );
+    const diferenca = Number(Math.abs(debitos - creditos).toFixed(2));
+    const isVenda =
+      lancamento.historico.toLowerCase().includes('venda') && lancamento.partidas.length >= 4;
+
     return {
-      venda,
-      debitos: debitos / 100,
-      creditos: creditos / 100,
-      diferenca: Math.abs(debitos - creditos) / 100,
-      valorVenda: valorVenda / 100,
-      custoMercadoria: custoMercadoria / 100,
+      venda: isVenda,
+      valorVenda: lancamento.partidas[0]?.valor ?? debitos,
+      custoMercadoria: lancamento.partidas[2]?.valor ?? 0,
+      debitos,
+      creditos,
+      diferenca
     };
   }
 
-  private emCentavos(valor: number): number {
-    return Number.isFinite(valor) ? Math.round(valor * 100) : 0;
-  }
-
-  formatarData(data: string): string {
-    return data.split('-').reverse().join('/');
+  formatarData(iso: string): string {
+    if (!iso) return '—';
+    const [ano, mes, dia] = iso.slice(0, 10).split('-');
+    return dia && mes && ano ? `${dia}/${mes}/${ano}` : iso;
   }
 
   formatarValor(valor: number): string {
-    return this.moeda.format(valor);
+    return (Number(valor) || 0).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL'
+    });
   }
 }

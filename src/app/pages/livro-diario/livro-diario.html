@@ -7,6 +7,14 @@
     </div>
 
     <div class="ld-acoes">
+        <a class="ld-botao" routerLink="/livro-diario" [queryParams]="{ novo: 1 }">
+            + Novo lançamento
+        </a>
+
+        <a class="ld-botao" routerLink="/livro-diario/lancamento-desequilibrado">
+            Simular desequilíbrio
+        </a>
+
         <a class="ld-botao" routerLink="/livro-diario/exportar" [queryParams]="{ tipo: 'diario', formato: 'pdf' }">
             Gerar PDF
         </a>
@@ -143,9 +151,14 @@
                         </td>
 
                         <td>
-                            <input type="text" [name]="'conta-' + linha.id"
+                            <select [name]="'conta-' + linha.id"
                                 [attr.aria-label]="'Conta contábil da partida ' + ($index + 1)"
-                                [(ngModel)]="linha.conta" placeholder="Ex. Caixa" required />
+                                [(ngModel)]="linha.conta" required>
+                                <option value="" disabled>Selecione uma conta analítica...</option>
+                                @for (c of contasAnaliticas; track c.codigo) {
+                                <option [value]="c.codigo">{{ c.codigo }} — {{ c.nome }}</option>
+                                }
+                            </select>
                         </td>
 
                         <td>
@@ -175,6 +188,10 @@
                 (click)="exibirExemplo = !exibirExemplo">
                 {{ exibirExemplo ? 'Ocultar exemplo' : 'Ver exemplo de validação' }}
             </button>
+
+            <a class="ld-botao" routerLink="/livro-diario/lancamento-desequilibrado">
+                Simular desequilíbrio
+            </a>
         </div>
 
         @if (exibirExemplo) {
@@ -191,13 +208,17 @@
         · Diferença {{ formatarValor(diferencaCentavos / 100) }}
     </p>
 
+    @if (erroContabilizar) {
+    <p class="ld-erro" role="alert">{{ erroContabilizar }}</p>
+    }
+
     <div class="ld-acoes">
         <a class="ld-botao ld-cancelar" [routerLink]="temMovimentacao ? '/livro-diario' : '/home'"
             [queryParams]="{ novo: null }" queryParamsHandling="merge">
             Cancelar
         </a>
         <button class="ld-botao ld-contabilizar" type="submit" [disabled]="!podeContabilizar">
-            Contabilizar lançamento
+            {{ salvando ? 'Contabilizando...' : 'Contabilizar lançamento' }}
         </button>
     </div>
 </form>
