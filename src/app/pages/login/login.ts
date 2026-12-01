@@ -1,27 +1,59 @@
-import { Component } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule, NgForm } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { AuthService } from '../../shared/services/auth.service';
 
 @Component({
   selector: 'app-login',
+  standalone: true,
   imports: [FormsModule, RouterLink],
   templateUrl: './login.html',
-  styleUrl: './login.css',
+  styleUrl: './login.css'
 })
-export class Login {
+export class Login implements OnInit {
+  private readonly authService: AuthService = inject(AuthService);
+  private readonly router: Router = inject(Router);
+
   email = '';
   senha = '';
   mostrarSenha = false;
+  carregando = false;
   mensagem = '';
 
-  entrar(formulario: NgForm): void {
+  ngOnInit(): void {
+    if (this.authService.getToken()) {
+      this.router.navigate(['/empresas']);
+    }
+  }
+
+  entrar(form: NgForm): void {
     this.mensagem = '';
 
-    if (formulario.invalid) {
-      formulario.form.markAllAsTouched();
+    if (form.invalid || !this.email.trim() || !this.senha) {
+      form.control.markAllAsTouched();
       return;
     }
 
-    this.mensagem = 'Formulário válido. O login ainda não está conectado ao servidor.';
+    this.carregando = true;
+    this.mensagem = 'Autenticando...';
+
+    this.authService.login(this.email.trim(), this.senha).subscribe({
+      next: () => {
+        this.carregando = false;
+        // Redireciona para /empresas após o login (troque para '/home' se preferir)
+        this.router.navigate(['/empresas']);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.carregando = false;
+        if (err.status === 401) {
+          this.mensagem = err.error?.erro || 'Credenciais inválidas. Verifique seu e-mail e senha.';
+        } else if (err.status === 0) {
+          this.mensagem = 'Não foi possível conectar ao servidor. Tente novamente em instantes.';
+        } else {
+          this.mensagem = err.error?.erro || 'Erro ao realizar login.';
+        }
+      }
+    });
   }
 }
