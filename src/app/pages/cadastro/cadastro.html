@@ -55,7 +55,9 @@
                 }
             </div>
 
-            <button type="submit" class="acao entrar">Continuar</button>
+            <button type="submit" class="acao entrar" [disabled]="carregando">
+                {{ carregando ? 'Cadastrando...' : 'Continuar' }}
+            </button>
             <a class="acao cadastro" routerLink="/login">Voltar ao login</a>
 
             @if (mensagem) {

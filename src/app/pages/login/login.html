@@ -36,9 +36,10 @@
             </div>
             <a class="recuperar" routerLink="/recuperar-senha">Esqueceu sua senha?</a>
 
-            <button type="submit" class="acao entrar">Entrar</button>
+            <button type="submit" class="acao entrar" [disabled]="carregando">
+                {{ carregando ? 'Entrando...' : 'Entrar' }}
+            </button>
             <a class="acao cadastro" routerLink="/cadastro">Criar uma conta</a>
-
 
             @if (mensagem) {
             <p class="mensagem" role="status">{{ mensagem }}</p>
