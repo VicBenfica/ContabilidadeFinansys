@@ -1,9 +1,10 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, effect } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Card } from '../../shared/components/card/card';
 import { EmpresasService } from '../../shared/services/empresas.service';
+import { RelatoriosService } from '../../shared/services/relatorios.service';
 import {
   ExportacaoService,
   type DocumentoExportacao,
@@ -12,87 +13,13 @@ import {
 export interface LinhaBalanceteVerificacao {
   codigo: string;
   nome: string;
+  tipo: 'Sintética' | 'Analítica';
   saldoAnterior: number;
   debitos: number;
   creditos: number;
   saldoFinal: number;
   naturezaSaldo: 'D' | 'C' | null;
 }
-
-const MOVIMENTACOES_INICIAIS: LinhaBalanceteVerificacao[] = [
-  {
-    codigo: '1.1.01',
-    nome: 'Caixa',
-    saldoAnterior: 0,
-    debitos: 1020,
-    creditos: 125,
-    saldoFinal: 895,
-    naturezaSaldo: 'D',
-  },
-  {
-    codigo: '1.1.03',
-    nome: 'Clientes curto prazo',
-    saldoAnterior: 0,
-    debitos: 30,
-    creditos: 0,
-    saldoFinal: 30,
-    naturezaSaldo: 'D',
-  },
-  {
-    codigo: '1.1.04',
-    nome: 'Estoque de mercadorias',
-    saldoAnterior: 0,
-    debitos: 100,
-    creditos: 40,
-    saldoFinal: 60,
-    naturezaSaldo: 'D',
-  },
-  {
-    codigo: '1.2.01',
-    nome: 'Clientes longo prazo',
-    saldoAnterior: 0,
-    debitos: 30,
-    creditos: 0,
-    saldoFinal: 30,
-    naturezaSaldo: 'D',
-  },
-  {
-    codigo: '3.1',
-    nome: 'Capital social',
-    saldoAnterior: 0,
-    debitos: 0,
-    creditos: 1000,
-    saldoFinal: 1000,
-    naturezaSaldo: 'C',
-  },
-  {
-    codigo: '4.1 / 5.1 / 6.1',
-    nome: 'Contas de resultado',
-    saldoAnterior: 0,
-    debitos: 65,
-    creditos: 80,
-    saldoFinal: 15,
-    naturezaSaldo: 'C',
-  },
-  {
-    codigo: '1.1.02',
-    nome: 'Bancos Conta Movimento',
-    saldoAnterior: 0,
-    debitos: 0,
-    creditos: 0,
-    saldoFinal: 0,
-    naturezaSaldo: null,
-  },
-  {
-    codigo: '2.1.01',
-    nome: 'Fornecedores',
-    saldoAnterior: 0,
-    debitos: 0,
-    creditos: 0,
-    saldoFinal: 0,
-    naturezaSaldo: null,
-  },
-];
 
 @Component({
   selector: 'app-balancete-verificacao',
@@ -103,20 +30,65 @@ const MOVIMENTACOES_INICIAIS: LinhaBalanceteVerificacao[] = [
 })
 export class BalanceteVerificacao {
   private readonly exportacao = inject(ExportacaoService);
+  private readonly relatoriosService = inject(RelatoriosService);
   private readonly router = inject(Router);
   readonly empresa = inject(EmpresasService).selecionada;
 
+  private readonly hoje = new Date();
   filtros = {
-    dataInicial: '2026-11-01',
-    dataFinal: '2026-11-30',
+    dataInicial: `${this.hoje.getFullYear()}-${String(this.hoje.getMonth() + 1).padStart(2, '0')}-01`,
+    dataFinal: this.hoje.toISOString().slice(0, 10),
     contas: 'movimentacao' as 'movimentacao' | 'todas' | 'com-saldo',
   };
 
   readonly filtrosAplicados = signal({ ...this.filtros });
-  readonly registros = signal<LinhaBalanceteVerificacao[]>(MOVIMENTACOES_INICIAIS);
+  readonly registros = signal<LinhaBalanceteVerificacao[]>([]);
 
   gerandoExcel = false;
   erroExportacao = '';
+
+  constructor() {
+    effect(() => {
+      const emp = this.empresa();
+      if (emp?.id) {
+        this.carregarDados(emp.id);
+      } else {
+        this.registros.set([]);
+      }
+    });
+  }
+
+  private carregarDados(empresaId: number): void {
+    const f = this.filtrosAplicados();
+    this.relatoriosService
+      .obterBalancete({ dataInicio: f.dataInicial, dataFim: f.dataFinal }, empresaId)
+      .subscribe({
+        next: (res) => {
+          const mapeadas: LinhaBalanceteVerificacao[] = res.linhas
+            .filter((l) => l.tipo === 'Analítica')
+            .map((l) => {
+              const saldoFinal = l.saldoDevedor > 0 ? l.saldoDevedor : l.saldoCredor;
+              const naturezaSaldo: 'D' | 'C' | null =
+                l.saldoDevedor > 0 ? 'D' : l.saldoCredor > 0 ? 'C' : null;
+              return {
+                codigo: l.codigo,
+                nome: l.nome,
+                tipo: l.tipo,
+                saldoAnterior: l.saldoAnterior,
+                debitos: l.debitos,
+                creditos: l.creditos,
+                saldoFinal,
+                naturezaSaldo,
+              };
+            });
+          this.registros.set(mapeadas);
+        },
+        error: (err) => {
+          this.erroExportacao =
+            err.error?.mensagem || err.error?.erro || 'Erro ao carregar o Balancete.';
+        },
+      });
+  }
 
   readonly linhasFiltradas = computed(() => {
     const modo = this.filtrosAplicados().contas;
@@ -157,22 +129,28 @@ export class BalanceteVerificacao {
   });
 
   aplicarFiltros(): void {
+    if (
+      !this.filtros.dataInicial ||
+      !this.filtros.dataFinal ||
+      this.filtros.dataInicial > this.filtros.dataFinal
+    ) {
+      this.erroExportacao = 'Informe um período válido.';
+      return;
+    }
+    this.erroExportacao = '';
     this.filtrosAplicados.set({ ...this.filtros });
+    const emp = this.empresa();
+    if (emp?.id) {
+      this.carregarDados(emp.id);
+    }
   }
-
 
   private montarDocumento(): DocumentoExportacao {
     const totais = this.totais();
 
     return {
       titulo: this.tituloPeriodo(),
-      colunas: [
-        'Conta',
-        'Saldo anterior',
-        'Débitos',
-        'Créditos',
-        'Saldo final',
-      ],
+      colunas: ['Conta', 'Saldo anterior', 'Débitos', 'Créditos', 'Saldo final'],
       linhas: [
         ...this.linhasFiltradas().map((item) => [
           `${item.codigo} · ${item.nome}`,
@@ -183,20 +161,12 @@ export class BalanceteVerificacao {
             ? `${item.saldoFinal.toFixed(2)} ${item.naturezaSaldo}`
             : '—',
         ]),
-        [
-          'Total',
-          totais.saldoAnterior,
-          totais.debitos,
-          totais.creditos,
-          totais.diferenca,
-        ],
+        ['Total', totais.saldoAnterior, totais.debitos, totais.creditos, totais.diferenca],
       ],
     };
   }
 
-  async abrirExportacao(
-    formato: 'pdf' | 'xlsx',
-  ): Promise<void> {
+  async abrirExportacao(formato: 'pdf' | 'xlsx'): Promise<void> {
     const empresa = this.empresa();
 
     if (!empresa) {
@@ -216,27 +186,17 @@ export class BalanceteVerificacao {
     }
 
     const documento = this.montarDocumento();
-
-    const periodo =
-      `${filtros.dataInicial} a ${filtros.dataFinal}`;
+    const periodo = `${filtros.dataInicial} a ${filtros.dataFinal}`;
 
     this.erroExportacao = '';
+    this.exportacao.prepararBalancete(empresa.id, periodo, documento);
 
-    this.exportacao.prepararBalancete(
-      empresa.id,
-      periodo,
-      documento,
-    );
-
-    await this.router.navigate(
-      ['/relatorios/balancete/exportar'],
-      {
-        queryParams: {
-          tipo: 'balancete',
-          formato,
-        },
+    await this.router.navigate(['/relatorios/balancete/exportar'], {
+      queryParams: {
+        tipo: 'balancete',
+        formato,
       },
-    );
+    });
   }
 
   gerarPdf(): void {
@@ -246,6 +206,4 @@ export class BalanceteVerificacao {
   exportarExcel(): void {
     void this.abrirExportacao('xlsx');
   }
-
-
 }

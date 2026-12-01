@@ -1,8 +1,11 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, effect } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Card } from '../../shared/components/card/card';
+import { EmpresasService } from '../../shared/services/empresas.service';
+import { LancamentosService } from '../../shared/services/lancamentos.service';
 import {
   ContaContabil,
   PlanoContasService,
@@ -25,9 +28,12 @@ export interface LinhaBalanceteInicial {
 })
 export class BalanceteInicial {
   private readonly planoService = inject(PlanoContasService);
+  private readonly empresasService = inject(EmpresasService);
+  private readonly lancamentosService = inject(LancamentosService);
   private readonly router = inject(Router);
 
   private proximoId = 3;
+  salvando = false;
 
   readonly contasPatrimoniais = computed<ContaContabil[]>(() =>
     this.planoService
@@ -41,26 +47,33 @@ export class BalanceteInicial {
       ),
   );
 
-  dataAbertura = '2026-11-12';
+  dataAbertura = new Date().toISOString().slice(0, 10);
   historico = 'Saldos de abertura';
   mensagemFeedback = '';
 
-  readonly linhas = signal<LinhaBalanceteInicial[]>([
-    {
-      id: 1,
-      codigo: '1.0.1',
-      nome: 'Caixa',
-      debito: 1000,
-      credito: null,
-    },
-    {
-      id: 2,
-      codigo: '4.0.1',
-      nome: 'Capital Social',
-      debito: null,
-      credito: 1000,
-    },
-  ]);
+  readonly linhas = signal<LinhaBalanceteInicial[]>([]);
+
+  constructor() {
+    effect(() => {
+      const id = this.empresasService.selecionada()?.id;
+      if (id && this.planoService.contas().length === 0) {
+        this.planoService.listar(id).subscribe();
+      }
+    });
+
+    effect(() => {
+      const contas = this.contasPatrimoniais();
+      if (contas.length >= 2 && this.linhas().length === 0) {
+        const caixa = contas.find((c) => c.grupo === 'Ativo') ?? contas[0];
+        const capital =
+          contas.find((c) => c.grupo === 'Patrimônio Líquido') ?? contas[1];
+        this.linhas.set([
+          { id: 1, codigo: caixa.codigo, nome: caixa.nome, debito: null, credito: null },
+          { id: 2, codigo: capital.codigo, nome: capital.nome, debito: null, credito: null },
+        ]);
+      }
+    });
+  }
 
   readonly totalDebitos = computed(() =>
     this.linhas().reduce((acc, item) => acc + (Number(item.debito) || 0), 0),
@@ -76,6 +89,7 @@ export class BalanceteInicial {
 
   readonly equilibrado = computed(
     () =>
+      !this.salvando &&
       this.linhas().length >= 2 &&
       this.totalDebitos() > 0 &&
       this.diferenca() < 0.005,
@@ -149,11 +163,41 @@ export class BalanceteInicial {
   }
 
   contabilizarAbertura(): void {
-    if (!this.equilibrado() || !this.dataAbertura || !this.historico.trim()) {
+    const empresa = this.empresasService.selecionada();
+    if (!empresa?.id || !this.equilibrado() || !this.dataAbertura || !this.historico.trim()) {
       return;
     }
 
-    this.mensagemFeedback = 'Abertura contabilizada com sucesso!';
-    void this.router.navigate(['/livro-diario']);
+    const partidas = this.linhas()
+      .filter((l) => (l.debito ?? 0) > 0 || (l.credito ?? 0) > 0)
+      .map((l) => ({
+        contaCodigo: l.codigo,
+        tipo: (l.debito ?? 0) > 0 ? 'DEBITO' : 'CREDITO',
+        valor: Number((l.debito ?? l.credito ?? 0).toFixed(2)),
+      }));
+
+    this.salvando = true;
+    this.lancamentosService
+      .criar(
+        {
+          data: this.dataAbertura,
+          historico: this.historico.trim(),
+          documento: 'ABERTURA',
+          partidas,
+        },
+        empresa.id,
+      )
+      .subscribe({
+        next: () => {
+          this.salvando = false;
+          this.mensagemFeedback = 'Abertura contabilizada com sucesso!';
+          void this.router.navigate(['/livro-diario']);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.salvando = false;
+          this.mensagemFeedback =
+            err.error?.mensagem || err.error?.erro || 'Erro ao contabilizar abertura.';
+        },
+      });
   }
 }

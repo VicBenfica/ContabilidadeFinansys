@@ -14,6 +14,10 @@
     font-family: Poppins, system-ui, sans-serif;
 }
 
+*{
+    margin: 0;
+}
+
 .fs-conteudo {
     padding: 28px clamp(20px, 3vw, 36px);
 }
