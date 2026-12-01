@@ -1,108 +1,119 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-
-import { Card } from '../../shared/components/card/card';
+import { HttpErrorResponse } from '@angular/common/http';
+import { LancamentosService, LancamentoContabil } from '../../shared/services/lancamentos.service';
 import { EmpresasService } from '../../shared/services/empresas.service';
-import {
-  LancamentosService,
-  type Lancamento,
-} from '../../shared/services/lancamentos.service';
+import { Card } from '../../shared/components/card/card';
 
 @Component({
   selector: 'app-estorno-lancamento',
-  imports: [Card, FormsModule, RouterLink],
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink, Card],
   templateUrl: './estorno-lancamento.html',
-  styleUrls: ['../livro-diario/livro-diario.css', './estorno-lancamento.css'],
+  styleUrls: ['../livro-diario/livro-diario.css', './estorno-lancamento.css']
 })
-export class EstornoLancamento {
-  private readonly rota = inject(ActivatedRoute);
-  private readonly empresas = inject(EmpresasService);
-  private readonly lancamentos = inject(LancamentosService);
+export class EstornoLancamento implements OnInit {
+  private readonly lancamentosService: LancamentosService = inject(LancamentosService);
+  readonly empresas: EmpresasService = inject(EmpresasService);
+  private readonly route: ActivatedRoute = inject(ActivatedRoute);
 
-  private readonly parametros = toSignal(this.rota.paramMap, {
-    initialValue: this.rota.snapshot.paramMap,
-  });
+  original: LancamentoContabil | null = null;
+  estorno: LancamentoContabil | null = null;
 
-  private readonly moeda = new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
-
-  dataEstorno = '';
+  dataEstorno = new Date().toISOString().slice(0, 10);
   motivo = '';
   erro = '';
   erroFiltro = '';
 
-  filtros = { inicio: '', fim: '', exibirEstornos: true };
-  filtrosAplicados = { ...this.filtros };
+  filtros = {
+    inicio: '',
+    fim: '',
+    exibirEstornos: true
+  };
 
-  get numero(): string {
-    return this.parametros().get('numero') ?? '';
-  }
-
-  get original(): Lancamento | undefined {
-    const empresa = this.empresas.selecionada();
-    return empresa ? this.lancamentos.buscar(empresa.id, this.numero) : undefined;
-  }
-
-  get estorno(): Lancamento | undefined {
-    const empresa = this.empresas.selecionada();
-    return empresa
-      ? this.lancamentos.buscarEstorno(empresa.id, this.numero)
-      : undefined;
-  }
-
-  get registros(): Lancamento[] {
-    const original = this.original;
-    const estorno = this.estorno;
-
-    if (!original || !estorno) return [];
-
-    const { inicio, fim, exibirEstornos } = this.filtrosAplicados;
-
-    return [estorno, original].filter(
-      (item) =>
-        (!inicio || item.data >= inicio) &&
-        (!fim || item.data <= fim) &&
-        (exibirEstornos || !item.estorno),
+  get registros(): LancamentoContabil[] {
+    const lista = [this.original, this.estorno].filter(
+      (item): item is LancamentoContabil => item !== null
     );
+    return lista.filter((item) => {
+      if (this.filtros.inicio && item.data < this.filtros.inicio) return false;
+      if (this.filtros.fim && item.data > this.filtros.fim) return false;
+      if (!this.filtros.exibirEstornos && item.estorno) return false;
+      return true;
+    });
+  }
+
+  ngOnInit(): void {
+    const empresa = this.empresas.selecionada();
+    const numeroParam =
+      this.route.snapshot.paramMap.get('numero') ||
+      this.route.snapshot.paramMap.get('id') ||
+      '';
+
+    if (!empresa?.id || !numeroParam) return;
+
+    const emCache = this.lancamentosService
+      .lancamentos()
+      .find((l) => l.numero === numeroParam || String(l.id) === numeroParam);
+
+    if (emCache) {
+      this.original = emCache;
+    }
+
+    const idConsulta = emCache?.id ?? Number(numeroParam);
+    if (!Number.isNaN(idConsulta)) {
+      this.lancamentosService.buscarPorId(idConsulta, empresa.id).subscribe({
+        next: (detalhe) => {
+          this.original = detalhe;
+        }
+      });
+    }
   }
 
   confirmar(): void {
+    this.erro = '';
     const empresa = this.empresas.selecionada();
-    if (!empresa) return;
 
-    const estorno = this.lancamentos.registrarEstorno(
-      empresa.id,
-      this.numero,
-      this.dataEstorno,
-      this.motivo,
-    );
-
-    if (!estorno) {
-      this.erro = 'Não foi possível registrar o estorno. Confira a data e o motivo.';
+    if (!empresa?.id || !this.original) {
+      this.erro = 'Lançamento original não encontrado.';
       return;
     }
 
-    this.erro = '';
-    this.motivo = '';
+    if (!this.dataEstorno || !this.motivo.trim()) {
+      this.erro = 'Informe a data e o motivo do estorno.';
+      return;
+    }
+
+    this.lancamentosService
+      .estornar(this.original, this.dataEstorno, this.motivo, empresa.id)
+      .subscribe({
+        next: (novoEstorno) => {
+          this.estorno = novoEstorno;
+          if (this.original) {
+            this.original = { ...this.original, estornado: true };
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          const detalhe = err.error?.detalhes?.[0]?.message;
+          this.erro =
+            detalhe || err.error?.mensagem || err.error?.erro || 'Erro ao registrar estorno.';
+        }
+      });
   }
 
   aplicarFiltros(): void {
-    const { inicio, fim } = this.filtros;
-
-    if (inicio && fim && inicio > fim) {
-      this.erroFiltro = 'A data inicial não pode ser posterior à data final.';
-      return;
-    }
-
     this.erroFiltro = '';
-    this.filtrosAplicados = { ...this.filtros };
+    if (this.filtros.inicio && this.filtros.fim && this.filtros.inicio > this.filtros.fim) {
+      this.erroFiltro = 'A data inicial não pode ser maior que a data final.';
+    }
   }
 
   formatarValor(valor: number): string {
-    return this.moeda.format(valor);
+    return (Number(valor) || 0).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL'
+    });
   }
 }
