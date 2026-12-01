@@ -1,29 +1,47 @@
-
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal, effect } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { Card } from '../../shared/components/card/card';
 import { EmpresasService } from '../../shared/services/empresas.service';
-import { LancamentosService } from '../../shared/services/lancamentos.service';
-import {
-  chaveConta,
-  montarRazao
-} from '../../shared/utils/livro-razao';
+import { PlanoContasService } from '../../shared/services/plano-contas.service';
+import { RelatoriosService } from '../../shared/services/relatorios.service';
+
+export interface RelatorioRazaoView {
+  conta: string;
+  codigo: string;
+  natureza: 'Devedora' | 'Credora';
+  inicio: string;
+  fim: string;
+  saldoInicial: number;
+  saldoAnterior: number;
+  movimentos: Array<{
+    id: string;
+    numero: string;
+    data: string;
+    historico: string;
+    debito: number;
+    credito: number;
+    saldo: number;
+  }>;
+  debitos: number;
+  creditos: number;
+  totalDebitos: number;
+  totalCreditos: number;
+  saldoFinal: number;
+}
 
 @Component({
   selector: 'app-livro-razao',
+  standalone: true,
   imports: [Card, FormsModule, RouterLink],
   templateUrl: './livro-razao.html',
-  styleUrls: [
-    '../livro-diario/livro-diario.css',
-    './livro-razao.css'
-  ],
+  styleUrls: ['../livro-diario/livro-diario.css', './livro-razao.css'],
 })
 export class LivroRazao {
-
   private readonly empresas = inject(EmpresasService);
-  private readonly lancamentosService = inject(LancamentosService);
+  private readonly planoContas = inject(PlanoContasService);
+  private readonly relatoriosService = inject(RelatoriosService);
 
   private readonly moeda = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
@@ -32,11 +50,14 @@ export class LivroRazao {
 
   filtros = {
     conta: '',
-    inicio: '2026-11-01',
-    fim: '2026-11-30',
+    inicio: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`,
+    fim: new Date().toISOString().slice(0, 10),
   };
 
   erroFiltro = '';
+  carregando = false;
+
+  private readonly relatorioAtual = signal<RelatorioRazaoView | null>(null);
 
   private filtrosAplicados: {
     empresaId: number;
@@ -45,49 +66,32 @@ export class LivroRazao {
     fim: string;
   } | null = null;
 
-  private get lancamentosDaEmpresa() {
-    const empresa = this.empresas.selecionada();
-
-    return empresa
-      ? this.lancamentosService.listar(empresa.id)
-      : [];
+  constructor() {
+    effect(() => {
+      const id = this.empresas.selecionada()?.id;
+      if (id && this.planoContas.contas().length === 0) {
+        this.planoContas.listar(id).subscribe();
+      }
+    });
   }
 
   get contas(): { chave: string; nome: string }[] {
-    const contas = new Map<string, string>();
-
-    for (const lancamento of this.lancamentosDaEmpresa) {
-      for (const partida of lancamento.partidas) {
-
-        const chave = chaveConta(partida.conta);
-
-        if (chave && !contas.has(chave)) {
-          contas.set(
-            chave,
-            chave === 'estoque'
-              ? 'Estoque'
-              : partida.conta.trim()
-          );
-        }
-      }
-    }
-
-    return [...contas]
-      .map(([chave, nome]) => ({
-        chave,
-        nome,
+    return this.planoContas
+      .contas()
+      .filter((c) => c.tipo === 'Analítica')
+      .map((c) => ({
+        chave: c.codigo,
+        nome: `${c.codigo} — ${c.nome}`,
       }))
-      .sort((a, b) =>
-        a.nome.localeCompare(b.nome, 'pt-BR')
-      );
+      .sort((a, b) => a.chave.localeCompare(b.chave, 'pt-BR'));
   }
 
   aplicarFiltros(): void {
     const empresa = this.empresas.selecionada();
     const { conta, inicio, fim } = this.filtros;
 
-    if (!empresa || !this.contas.some(item => item.chave === conta)) {
-      this.erroFiltro = 'Selecione uma conta da empresa atual.';
+    if (!empresa || !this.contas.some((item) => item.chave === conta)) {
+      this.erroFiltro = 'Selecione uma conta analítica da empresa atual.';
       return;
     }
 
@@ -98,36 +102,66 @@ export class LivroRazao {
     }
 
     this.erroFiltro = '';
-
+    this.carregando = true;
     this.filtrosAplicados = {
       empresaId: empresa.id,
       conta,
       inicio,
       fim,
     };
+
+    this.relatoriosService
+      .obterLivroRazao({ contaCodigo: conta, dataInicio: inicio, dataFim: fim }, empresa.id)
+      .subscribe({
+        next: (res) => {
+          this.carregando = false;
+          const sinal = res.conta.natureza === 'Credora' ? -1 : 1;
+          const saldoInicialCentavos = Math.round(res.saldoAnterior * 100) * sinal;
+          const debitosCentavos = Math.round(res.totalDebitos * 100);
+          const creditosCentavos = Math.round(res.totalCreditos * 100);
+          this.relatorioAtual.set({
+            conta: `${res.conta.codigo} — ${res.conta.nome}`,
+            codigo: res.conta.codigo,
+            natureza: res.conta.natureza,
+            inicio,
+            fim,
+            saldoInicial: saldoInicialCentavos,
+            saldoAnterior: saldoInicialCentavos,
+            movimentos: res.movimentos.map((m) => ({
+              id: m.id,
+              numero: m.numero,
+              data: m.data,
+              historico: m.historico,
+              debito: Math.round(m.debito * 100),
+              credito: Math.round(m.credito * 100),
+              saldo: Math.round(m.saldo * 100) * sinal,
+            })),
+            debitos: debitosCentavos,
+            creditos: creditosCentavos,
+            totalDebitos: debitosCentavos,
+            totalCreditos: creditosCentavos,
+            saldoFinal: Math.round(res.saldoFinal * 100) * sinal,
+          });
+        },
+        error: (err) => {
+          this.carregando = false;
+          this.relatorioAtual.set(null);
+          this.erroFiltro =
+            err.error?.mensagem || err.error?.erro || 'Erro ao consultar o Livro Razão.';
+        },
+      });
   }
 
-  get relatorio() {
+  get relatorio(): RelatorioRazaoView | null {
     const filtro = this.filtrosAplicados;
-
-    if (
-      !filtro ||
-      this.empresas.selecionada()?.id !== filtro.empresaId
-    ) {
+    if (!filtro || this.empresas.selecionada()?.id !== filtro.empresaId) {
       return null;
     }
-
-    return montarRazao(
-      this.lancamentosDaEmpresa,
-      filtro.conta,
-      filtro.inicio,
-      filtro.fim,
-    );
+    return this.relatorioAtual();
   }
 
   get parametrosExportacao() {
     const filtro = this.filtrosAplicados;
-
     if (!filtro || !this.relatorio) {
       return null;
     }
@@ -155,11 +189,9 @@ export class LivroRazao {
 
   formatarSaldo(centavos: number): string {
     const valor = this.formatarValor(Math.abs(centavos));
-
     if (centavos === 0) {
       return valor;
     }
-
     return `${valor} ${centavos > 0 ? 'D' : 'C'}`;
   }
 }

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -6,10 +6,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Card } from '../../shared/components/card/card';
 import { EmpresasService } from '../../shared/services/empresas.service';
 import { PlanoContasService } from '../../shared/services/plano-contas.service';
+import { LancamentosService } from '../../shared/services/lancamentos.service';
 import { ArquivoProntoService } from '../../shared/services/arquivo-pronto.service';
 import {
   ExportacaoService,
   type DocumentoExportacao,
+  type RelatorioPreparado,
 } from '../../shared/services/exportacao.service';
 
 @Component({
@@ -24,6 +26,7 @@ export class Exportacoes {
   private readonly router = inject(Router);
   private readonly exportacao = inject(ExportacaoService);
   private readonly planoService = inject(PlanoContasService);
+  private readonly lancamentosService = inject(LancamentosService);
   private readonly arquivoPronto = inject(ArquivoProntoService);
 
   readonly empresa = inject(EmpresasService).selecionada;
@@ -32,7 +35,7 @@ export class Exportacoes {
     initialValue: this.rota.snapshot.queryParamMap,
   });
 
-  mes = '2026-11';
+  mes = new Date().toISOString().slice(0, 7);
 
   formato: 'pdf' | 'xlsx' =
     this.parametros().get('formato') === 'xlsx' ? 'xlsx' : 'pdf';
@@ -40,32 +43,61 @@ export class Exportacoes {
   gerando = false;
   erroExportacao = '';
 
+  private readonly documentoRemoto = signal<DocumentoExportacao | null>(null);
+  private readonly razaoRemota = signal<{ conta: string; documento: DocumentoExportacao } | null>(
+    null,
+  );
+
   private readonly moeda = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
     currency: 'BRL',
   });
 
-  private readonly balancetePreparado = signal<{
-    empresaId: number;
-    periodo: string;
-    documento: DocumentoExportacao;
-  } | null>(null);
+  constructor() {
+    effect(() => {
+      const emp = this.empresa();
+      if (!emp?.id) return;
 
-  prepararBalancete(
-    empresaId: number,
-    periodo: string,
-    documento: DocumentoExportacao,
-  ): void {
-    this.balancetePreparado.set({
-      empresaId,
-      periodo,
-      documento,
+      if (this.planoService.contas().length === 0) {
+        this.planoService.listar(emp.id).subscribe();
+      }
+      if (this.lancamentosService.lancamentos().length === 0 && !this.lancamentosService.carregando()) {
+        this.lancamentosService.listar({}, emp.id).subscribe();
+      }
     });
-  }
 
-  obterBalancete(empresaId: number) {
-    const dados = this.balancetePreparado();
-    return dados?.empresaId === empresaId ? dados : null;
+    effect(() => {
+      const emp = this.empresa();
+      const params = this.parametros();
+      const tipoAtual = this.tipo;
+
+      if (!emp?.id) {
+        this.documentoRemoto.set(null);
+        this.razaoRemota.set(null);
+        return;
+      }
+
+      if (tipoAtual === 'razao' && !this.exportacao.obterRazao(emp.id)) {
+        const conta = params.get('conta') ?? '';
+        const inicio = params.get('inicio') ?? '';
+        const fim = params.get('fim') ?? '';
+        if (conta && inicio && fim) {
+          this.exportacao.gerarRazaoApi(emp.id, conta, inicio, fim).subscribe({
+            next: (res) => this.razaoRemota.set(res),
+            error: () => this.razaoRemota.set(null),
+          });
+        }
+      } else if (
+        tipoAtual === 'balanco-patrimonial' &&
+        !this.exportacao.obterBalancoPatrimonial(emp.id)
+      ) {
+        const dataBase = params.get('dataBase') ?? undefined;
+        this.exportacao.gerarBalancoApi(emp.id, dataBase).subscribe({
+          next: (doc) => this.documentoRemoto.set(doc),
+          error: () => this.documentoRemoto.set(null),
+        });
+      }
+    });
   }
 
   get tipo(): string {
@@ -74,27 +106,13 @@ export class Exportacoes {
 
     const caminho = this.router.url.split('?')[0];
 
-    if (caminho === '/relatorios/balancete/exportar') {
-      return 'balancete';
-    }
-    if (caminho === '/relatorios/balanco-patrimonial/exportar') {
-      return 'balanco-patrimonial';
-    }
-    if (caminho === '/relatorios/dre/exportar') {
-      return 'dre';
-    }
-    if (caminho === '/relatorios/dfc/exportar') {
-      return 'dfc';
-    }
-    if (caminho === '/livro-razao/exportar') {
-      return 'razao';
-    }
-    if (caminho === '/livro-diario/exportar') {
-      return 'diario';
-    }
-    if (caminho === '/plano-contas/exportar') {
-      return 'plano-contas';
-    }
+    if (caminho === '/relatorios/balancete/exportar') return 'balancete';
+    if (caminho === '/relatorios/balanco-patrimonial/exportar') return 'balanco-patrimonial';
+    if (caminho === '/relatorios/dre/exportar') return 'dre';
+    if (caminho === '/relatorios/dfc/exportar') return 'dfc';
+    if (caminho === '/livro-razao/exportar') return 'razao';
+    if (caminho === '/livro-diario/exportar') return 'diario';
+    if (caminho === '/plano-contas/exportar') return 'plano-contas';
 
     return 'consolidado';
   }
@@ -167,47 +185,63 @@ export class Exportacoes {
     return this.parametros().get('fim') ?? '';
   }
 
-  get razaoExportado() {
-    const empresa = this.empresa();
-    const parametros = this.parametros();
-
-    if (
-      !this.modoRazao ||
-      !empresa ||
-      parametros.get('empresaId') !== String(empresa.id)
-    ) {
-      return null;
-    }
-
-    return this.exportacao.gerarRazao(
-      empresa.id,
-      parametros.get('conta') ?? '',
-      this.inicioRazao,
-      this.fimRazao,
-    );
-  }
-
-  get balanceteExportado() {
+  get balanceteExportado(): RelatorioPreparado | null {
     const empresa = this.empresa();
     if (!this.modoBalancete || !empresa) return null;
     return this.exportacao.obterBalancete(empresa.id);
   }
 
-  get dreExportada() {
+  get balancoExportado(): RelatorioPreparado | null {
+    const empresa = this.empresa();
+    if (!this.modoBalancoPatrimonial || !empresa) return null;
+    return this.exportacao.obterBalancoPatrimonial(empresa.id);
+  }
+
+  get dreExportada(): RelatorioPreparado | null {
     const empresa = this.empresa();
     if (!this.modoDre || !empresa) return null;
     return this.exportacao.obterDre(empresa.id);
   }
 
-  get dfcExportada() {
+  get dfcExportada(): RelatorioPreparado | null {
     const empresa = this.empresa();
     if (!this.modoDfc || !empresa) return null;
     return this.exportacao.obterDfc(empresa.id);
   }
 
+  get razaoExportado(): RelatorioPreparado | null {
+    const empresa = this.empresa();
+    if (!this.modoRazao || !empresa) return null;
+
+    const preparado = this.exportacao.obterRazao(empresa.id);
+    if (preparado) return preparado;
+
+    const remoto = this.razaoRemota();
+    if (!remoto) return null;
+
+    const periodo =
+      this.inicioRazao && this.fimRazao
+        ? `${this.formatarData(this.inicioRazao)} a ${this.formatarData(this.fimRazao)}`
+        : 'Período não informado';
+
+    return {
+      empresaId: empresa.id,
+      periodo,
+      conta: remoto.conta,
+      documento: remoto.documento,
+    };
+  }
+
   get periodoExibido(): string {
     if (this.modoBalancete) {
       return this.balanceteExportado?.periodo ?? 'Período não disponível';
+    }
+
+    if (this.modoBalancoPatrimonial) {
+      return (
+        this.balancoExportado?.periodo ??
+        (this.parametros().get('dataBase') || 'Posição atual')
+      );
     }
 
     if (this.modoDre) {
@@ -219,15 +253,9 @@ export class Exportacoes {
     }
 
     if (this.modoRazao) {
-      if (!this.inicioRazao || !this.fimRazao) {
-        return 'Período não informado';
-      }
-
-      return (
-        this.formatarData(this.inicioRazao) +
-        ' a ' +
-        this.formatarData(this.fimRazao)
-      );
+      if (this.razaoExportado?.periodo) return this.razaoExportado.periodo;
+      if (!this.inicioRazao || !this.fimRazao) return 'Período não informado';
+      return `${this.formatarData(this.inicioRazao)} a ${this.formatarData(this.fimRazao)}`;
     }
 
     return this.mes;
@@ -239,7 +267,6 @@ export class Exportacoes {
 
   get documento(): DocumentoExportacao | null {
     const empresa = this.empresa();
-
     if (!empresa) return null;
 
     if (this.modoPlanoContas) {
@@ -265,25 +292,7 @@ export class Exportacoes {
     }
 
     if (this.modoBalancoPatrimonial) {
-      return {
-        titulo: 'Balanço Patrimonial',
-        colunas: ['Código', 'Conta contábil', 'Grupo', 'Subgrupo', 'Tipo'],
-        linhas: this.planoService
-          .contas()
-          .filter(
-            (conta) =>
-              conta.grupo === 'Ativo' ||
-              conta.grupo === 'Passivo' ||
-              conta.grupo === 'Patrimônio Líquido',
-          )
-          .map((conta) => [
-            conta.codigo,
-            conta.nome,
-            conta.grupo,
-            conta.subgrupo,
-            conta.tipo,
-          ]),
-      };
+      return this.balancoExportado?.documento ?? this.documentoRemoto();
     }
 
     if (this.modoDre) {
@@ -326,12 +335,7 @@ export class Exportacoes {
     const relatorio = this.documento;
     const empresa = this.empresa();
 
-    if (
-      !this.modoPlanoContas ||
-      !empresa ||
-      !relatorio?.linhas.length ||
-      this.gerando
-    ) {
+    if (!this.modoPlanoContas || !empresa || !relatorio?.linhas.length || this.gerando) {
       return;
     }
 
@@ -341,46 +345,30 @@ export class Exportacoes {
     try {
       const escapar = (valor: string | number): string => {
         let texto = String(valor ?? '');
-
         if (/^\s*[=+\-@\t\r]/.test(texto)) {
           texto = "'" + texto;
         }
-
         return `"${texto.replace(/"/g, '""')}"`;
       };
 
       const linhas = [relatorio.colunas, ...relatorio.linhas];
+      const csv = '\uFEFF' + linhas.map((linha) => linha.map(escapar).join(';')).join('\r\n');
 
-      const csv =
-        '\uFEFF' +
-        linhas.map((linha) => linha.map(escapar).join(';')).join('\r\n');
-
-      const blob = new Blob([csv], {
-        type: 'text/csv;charset=utf-8;',
-      });
-
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
 
       try {
         link.href = url;
         link.download = `plano-de-contas-${empresa.id}.csv`;
-
         document.body.appendChild(link);
         link.click();
       } finally {
         link.remove();
-
-        setTimeout(() => {
-          URL.revokeObjectURL(url);
-        }, 1000);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
 
-      await this.arquivoPronto.abrir(
-        'Plano de Contas',
-        'CSV',
-        '/plano-contas',
-      );
+      await this.arquivoPronto.abrir('Plano de Contas', 'CSV', '/plano-contas');
     } catch (erro) {
       console.error(erro);
       this.erroExportacao = 'Não foi possível gerar o arquivo CSV.';
@@ -397,12 +385,7 @@ export class Exportacoes {
     const relatorio = this.documento;
     const empresa = this.empresa();
 
-    if (
-      !empresa ||
-      !relatorio ||
-      relatorio.linhas.length === 0 ||
-      this.gerando
-    ) {
+    if (!empresa || !relatorio || relatorio.linhas.length === 0 || this.gerando) {
       return;
     }
 
@@ -427,7 +410,7 @@ export class Exportacoes {
         this.periodoExibido,
         this.modoRazao
           ? {
-              nomeArquivo: `livro-razao-${this.inicioRazao}-a-${this.fimRazao}.xlsx`,
+              nomeArquivo: `livro-razao-${this.inicioRazao || this.mes}-a-${this.fimRazao || this.mes}.xlsx`,
               larguras: [10, 14, 48, 16, 16, 20],
               colunasMonetarias: [4, 5, 6],
             }
@@ -440,10 +423,22 @@ export class Exportacoes {
             : this.modoBalancoPatrimonial
               ? {
                   nomeArquivo: `balanco-patrimonial-${this.mes}.xlsx`,
-                  larguras: [14, 42, 22, 22, 16],
-                  colunasMonetarias: [],
+                  larguras: [22, 14, 42, 20],
+                  colunasMonetarias: [4],
                 }
-              : undefined,
+              : this.modoDre
+                ? {
+                    nomeArquivo: `dre-${this.mes}.xlsx`,
+                    larguras: [48, 20],
+                    colunasMonetarias: [2],
+                  }
+                : this.modoDfc
+                  ? {
+                      nomeArquivo: `dfc-${this.mes}.xlsx`,
+                      larguras: [20, 48, 20],
+                      colunasMonetarias: [3],
+                    }
+                  : undefined,
       );
 
       await this.arquivoPronto.abrir(
