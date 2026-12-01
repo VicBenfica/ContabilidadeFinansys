@@ -1,9 +1,10 @@
-import { Injectable, inject, signal, effect } from '@angular/core';
+import { Injectable, inject, signal, effect, computed, untracked } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, map, of, tap, catchError, throwError } from 'rxjs';
+import { Observable, map, of, tap, catchError, throwError, defer, finalize } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { EmpresasService } from './empresas.service';
 import { PlanoContasService } from './plano-contas.service';
+import { EmpresaAtivaService } from './empresa-ativa.service';
 
 export type NaturezaPartida = 'Débito' | 'Crédito';
 
@@ -45,25 +46,29 @@ export class LancamentosService {
   private readonly http: HttpClient = inject(HttpClient);
   private readonly empresasService: EmpresasService = inject(EmpresasService);
   private readonly planoContasService: PlanoContasService = inject(PlanoContasService);
+  private readonly empresaAtiva = inject(EmpresaAtivaService);
+  private readonly empresaId = computed(() => this.empresaAtiva.getEmpresaId());
+  private ultimaConsulta = 0;
+  private empresaDosDados: number | null = null;
 
   readonly lancamentos = signal<LancamentoContabil[]>([]);
   readonly carregando = signal<boolean>(false);
 
   constructor() {
-    effect(() => {
-      const empresa = this.empresasService.selecionada();
-      if (empresa?.id) {
-        this.listar({}, empresa.id).subscribe({
-          error: () => this.lancamentos.set([])
-        });
-      } else {
-        this.lancamentos.set([]);
-      }
+    effect((cleanup) => {
+      const id = this.empresaId();
+      ++this.ultimaConsulta;
+      this.empresaDosDados = id;
+      this.lancamentos.set([]);
+      this.carregando.set(false);
+      if (!id) return;
+      const sub = untracked(() => this.listar({}, id).subscribe({ error: () => {} }));
+      cleanup(() => sub.unsubscribe());
     });
   }
 
   private urlBase(empresaId?: number): string {
-    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    const id = empresaId ?? this.empresaId() ?? undefined;
     if (!id) {
       throw new Error('Nenhuma empresa ativa selecionada.');
     }
@@ -78,18 +83,21 @@ export class LancamentosService {
   ): Observable<LancamentoContabil[]> | LancamentoContabil[] {
     if (typeof filtrosOuEmpresaId === 'number') {
       const id = filtrosOuEmpresaId;
-      if (!id) return [];
+      if (!id || id !== this.empresaId()) return [];
       if (this.lancamentos().length === 0 && !this.carregando()) {
-        this.listar({}, id).subscribe();
+        this.listar({}, id).subscribe({ error: () => {} });
       }
-      return this.lancamentos();
+      return this.empresaDosDados === id ? this.lancamentos() : [];
     }
 
     const filtros: FiltroLancamentos = filtrosOuEmpresaId;
-    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    const id = empresaId ?? this.empresaId() ?? undefined;
 
     if (!id) {
       this.lancamentos.set([]);
+      ++this.ultimaConsulta;
+      this.empresaDosDados = null;
+      this.carregando.set(false);
       return of([]);
     }
 
@@ -101,25 +109,37 @@ export class LancamentosService {
       params = params.set('dataFim', filtros.dataFim);
     }
 
-    this.carregando.set(true);
-    return this.http.get<any>(this.urlBase(id), { params }).pipe(
+    return defer(() => {
+      // Apenas a consulta mais recente da empresa ativa controla o estado global.
+      // Leituras explícitas de outra empresa continuam retornando ao assinante.
+      const consulta = id === this.empresaId() ? ++this.ultimaConsulta : null;
+      const atual = () => consulta !== null && consulta === this.ultimaConsulta && id === this.empresaId();
+      if (atual()) {
+        if (this.empresaDosDados !== id) this.lancamentos.set([]);
+        this.empresaDosDados = id;
+        this.carregando.set(true);
+      }
+      return this.http.get<any>(this.urlBase(id), { params }).pipe(
       map((res) => {
         const lista = Array.isArray(res) ? res : (res?.lancamentos ?? res?.data ?? []);
         return lista.map((item: any) => this.mapearLancamento(item));
       }),
       tap((mapeados) => {
-        this.lancamentos.set(mapeados);
-        this.carregando.set(false);
+        if (atual()) {
+          this.lancamentos.set(mapeados);
+        }
       }),
       catchError((err) => {
-        this.carregando.set(false);
+        if (atual()) this.lancamentos.set([]);
         return throwError(() => err);
-      })
-    );
+      }),
+      finalize(() => { if (atual()) this.carregando.set(false); })
+      );
+    });
   }
 
   buscarPorId(lancamentoId: number, empresaId?: number): Observable<LancamentoContabil> {
-    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    const id = empresaId ?? this.empresaId() ?? undefined;
     return this.http.get<any>(`${this.urlBase(id)}/${lancamentoId}`).pipe(
       map((res) => this.mapearLancamento(res?.lancamento ?? res))
     );
@@ -134,7 +154,7 @@ export class LancamentosService {
     },
     empresaId?: number
   ): Observable<LancamentoContabil> {
-    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    const id = empresaId ?? this.empresaId() ?? undefined;
 
     const payload = {
       data: dados.data,
@@ -158,8 +178,9 @@ export class LancamentosService {
     return this.http.post<any>(this.urlBase(id), payload).pipe(
       map((res) => this.mapearLancamento(res?.lancamento ?? res)),
       tap((novo) => {
-        this.lancamentos.update((atual) => [novo, ...atual]);
-        if (id) {
+        if (id && id === this.empresaId()) {
+          this.lancamentos.update((atual) => [novo, ...(this.empresaDosDados === id ? atual : [])]);
+          this.empresaDosDados = id;
           this.planoContasService.listar(id).subscribe();
           this.empresasService.listar().subscribe();
         }
@@ -173,7 +194,7 @@ export class LancamentosService {
     motivo: string,
     empresaId?: number
   ): Observable<LancamentoContabil> {
-    const id = empresaId ?? this.empresasService.selecionada()?.id;
+    const id = empresaId ?? this.empresaId() ?? undefined;
     const historico = `Estorno #${original.numero}: ${motivo.trim()}`;
 
     const partidasInvertidas = original.partidas.map((p) => ({

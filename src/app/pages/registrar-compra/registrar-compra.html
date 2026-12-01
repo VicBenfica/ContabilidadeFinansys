@@ -1,3 +1,6 @@
+@if (estoque.carregando() || carregandoContas()) { <p role="status">Carregando produtos e contas...</p> }
+@if (estoque.erro()) { <p role="alert">{{ estoque.erro() }}</p> }
+@if (enviando()) { <p role="status">Registrando operação...</p> }
 <header class="rc-cabecalho">
   <small>FINANSYS / ESCRITURAÇÃO</small>
   <h1>Registrar compra</h1>
@@ -29,6 +32,7 @@
           (ngModelChange)="produtoId.set($event)"
           required
         >
+          <option value="">Selecione o produto</option>
           @for (prod of produtos(); track prod.id) {
             <option [value]="prod.id">{{ prod.nome }}</option>
           }
@@ -40,8 +44,8 @@
         <input
           type="number"
           name="quantidade"
-          min="1"
-          step="1"
+          min="0.0001"
+          step="0.0001"
           [ngModel]="quantidade()"
           (ngModelChange)="quantidade.set(+$event)"
           required
@@ -65,7 +69,7 @@
   <section class="rc-card" aria-labelledby="rc-etapa-2">
     <h2 id="rc-etapa-2">2. Distribuição do valor</h2>
     <p class="rc-subtitulo">
-      Separe a parte à vista e a vencer no curto e no longo prazo conforme os vencimentos.
+      Informe o valor integral em uma modalidade. Pagamentos mistos não são suportados.
     </p>
 
     <div class="rc-grid-valores">
@@ -132,10 +136,13 @@
     </div>
   </section>
 
+<section class="rc-card"><h2>Contas contábeis</h2><p>Escolha a conta correspondente à modalidade de pagamento ou recebimento informada.</p><div class="rc-grid-dados"><label>Conta de estoque<select name="contaEstoque" [ngModel]="contaEstoque()" (ngModelChange)="contaEstoque.set($event)" required><option value="">Selecione a conta</option>@for (conta of contas(); track conta.codigo) { <option [value]="conta.codigo">{{ conta.codigo }} - {{ conta.nome }}</option> }</select></label>
+<label>Conta de pagamento / fornecedores<select name="contaContrapartida" [ngModel]="contaContrapartida()" (ngModelChange)="contaContrapartida.set($event)" required><option value="">Selecione a conta</option>@for (conta of contas(); track conta.codigo) { <option [value]="conta.codigo">{{ conta.codigo }} - {{ conta.nome }}</option> }</select></label>
+<label>Documento (opcional)<input name="documento" [ngModel]="documento()" (ngModelChange)="documento.set($event)" /></label></div></section>
   <section class="rc-card" aria-labelledby="rc-etapa-3">
     <h2 id="rc-etapa-3">3. Prévia da contabilização</h2>
     <p class="rc-subtitulo">
-      Débito: Estoque. Crédito: Caixa. Em compras a prazo, use Fornecedores de curto ou longo prazo.
+      Débito: conta de estoque selecionada. Crédito: conta de pagamento ou fornecedores selecionada.
     </p>
 
     <div
@@ -162,7 +169,7 @@
   <div class="rc-rodape-acoes">
     <a class="fs-botao rc-btn-cancelar" routerLink="/estoque">Cancelar</a>
 
-    <button class="fs-botao rc-btn-confirmar" type="submit">
+    <button class="fs-botao rc-btn-confirmar" type="submit" [disabled]="enviando() || concluido() || estoque.carregando() || carregandoContas()">
       Contabilizar compra
     </button>
   </div>
