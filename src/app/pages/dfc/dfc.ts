@@ -10,6 +10,7 @@ import {
 } from '../../shared/services/exportacao.service';
 import { EmpresasService } from '../../shared/services/empresas.service';
 import { LancamentosService } from '../../shared/services/lancamentos.service';
+import { PlanoContasService } from '../../shared/services/plano-contas.service';
 
 export interface LinhaMovimentoCaixa {
   id: string;
@@ -28,6 +29,7 @@ export interface LinhaMovimentoCaixa {
 export class Dfc {
   private readonly exportacao = inject(ExportacaoService);
   private readonly lancamentosService = inject(LancamentosService);
+  private readonly planoContasService = inject(PlanoContasService);
   private readonly router = inject(Router);
 
   readonly empresa = inject(EmpresasService).selecionada;
@@ -90,7 +92,13 @@ export class Dfc {
       }
 
       if (Math.abs(deltaCaixa) >= 0.01) {
-        const contemPl = l.partidas.some((p) => p.contaCodigo.startsWith('3'));
+        // O grupo cadastrado prevalece sobre a numeração, que varia entre planos.
+        const contemPl = l.partidas.some((p) => {
+          const conta = this.planoContasService.contas().find((c) => c.codigo === p.contaCodigo);
+          return conta
+            ? conta.grupo === 'Patrimônio Líquido'
+            : p.contaCodigo.startsWith('3');
+        });
         const contemImobilizado = l.partidas.some((p) => p.contaCodigo.startsWith('1.2'));
         const grupo: 'Operacional' | 'Investimento' | 'Financiamento' = contemPl
           ? 'Financiamento'
