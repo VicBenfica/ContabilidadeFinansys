@@ -5,7 +5,7 @@
 </header>
 
 <app-card
-  titulo="Nova empresa"
+  [titulo]="editandoId ? 'Editar empresa' : 'Nova empresa'"
   descricao="Os saldos, estoques e lançamentos são separados por empresa."
 >
   <form #formEmpresa="ngForm" (ngSubmit)="salvarEmpresa(formEmpresa)">
@@ -33,56 +33,97 @@
       </label>
 
       <label>
-        CNPJ (opcional)
+        CNPJ
         <input
           type="text"
           name="cnpj"
           [(ngModel)]="novaEmpresa.cnpj"
           placeholder="00.000.000/0000-00"
+          maxlength="18"
+          required
         />
       </label>
     </div>
 
-    <button
-      class="fs-botao fs-primario"
-      type="submit"
-      [disabled]="formEmpresa.invalid"
-    >
-      Salvar empresa
-    </button>
+    <div class="fs-form-acoes">
+      <button
+        class="fs-botao fs-primario"
+        type="submit"
+        [disabled]="formEmpresa.invalid || salvando()"
+      >
+        {{ salvando() ? 'Salvando...' : (editandoId ? 'Atualizar empresa' : 'Salvar empresa') }}
+      </button>
 
-    <p class="empresa-mensagem" role="status">{{ mensagem }}</p>
+      @if (editandoId) {
+        <button
+          class="fs-botao fs-secundario"
+          type="button"
+          (click)="limparFormulario(formEmpresa)"
+        >
+          Cancelar
+        </button>
+      }
+    </div>
+
+    @if (mensagem) {
+      <p class="empresa-mensagem" role="status">{{ mensagem }}</p>
+    }
   </form>
 </app-card>
 
 <app-card
   titulo="Minhas empresas"
-  descricao="Selecione a empresa que deseja abrir."
+  descricao="Selecione a empresa que deseja abrir ou gerencie seus cadastros."
 >
   <div class="fs-table-wrap">
     <table class="fs-table" aria-label="Minhas empresas">
       <thead>
         <tr>
           <th scope="col">Empresa</th>
-          <th scope="col">Situação</th>
-          <th scope="col">Ação</th>
+          <th scope="col">CNPJ</th>
+          <th scope="col">Ações</th>
         </tr>
       </thead>
 
       <tbody>
         @for (empresa of empresas(); track empresa.id) {
           <tr>
-            <td class="empresa-nome">{{ empresa.nomeFantasia }}</td>
-            <td>{{ empresa.comMovimentacao ? 'Com movimentação' : 'Em configuração' }}</td>
+            <td class="empresa-nome">
+              <div>{{ empresa.nomeFantasia || empresa.razaoSocial }}</div>
+              @if (empresa.nomeFantasia && empresa.razaoSocial !== empresa.nomeFantasia) {
+                <small class="empresa-razao">{{ empresa.razaoSocial }}</small>
+              }
+            </td>
+            <td>{{ formatarCnpj(empresa.cnpj) }}</td>
             <td>
-              <button
-                class="empresa-abrir"
-                type="button"
-                (click)="abrirEmpresa(empresa.id)"
-              >
-                {{ empresa.comMovimentacao ? 'Abrir empresa' : 'Continuar' }}
-                <span aria-hidden="true"> →</span>
-              </button>
+              <div class="empresa-acoes">
+                <button
+                  class="empresa-abrir"
+                  type="button"
+                  (click)="abrirEmpresa(empresa.id)"
+                >
+                  Abrir empresa
+                  <span aria-hidden="true"> →</span>
+                </button>
+
+                <button
+                  class="empresa-editar"
+                  type="button"
+                  (click)="editar(empresa)"
+                >
+                  Editar
+                </button>
+
+                <button
+                  class="empresa-excluir"
+                  type="button"
+                  [disabled]="excluindoId() === empresa.id"
+                  [attr.aria-label]="'Excluir empresa ' + (empresa.nomeFantasia || empresa.razaoSocial)"
+                  (click)="excluir(empresa)"
+                >
+                  {{ excluindoId() === empresa.id ? 'Excluindo...' : 'Excluir' }}
+                </button>
+              </div>
             </td>
           </tr>
         } @empty {

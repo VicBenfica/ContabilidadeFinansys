@@ -20,6 +20,7 @@ export class Empresas implements OnInit {
   readonly empresas = this.empresasService.lista;
   carregando = signal(false);
   salvando = signal(false);
+  excluindoId = signal<number | null>(null);
   mensagem = '';
   editandoId: number | null = null;
 
@@ -41,7 +42,7 @@ export class Empresas implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.carregando.set(false);
-        this.mensagem = err.error?.erro || 'Não foi possível carregar as empresas cadastradas.';
+        this.mensagem = this.extrairErro(err, 'Não foi possível carregar as empresas cadastradas.');
       }
     });
   }
@@ -65,16 +66,17 @@ export class Empresas implements OnInit {
       cnpj: this.novaEmpresa.cnpj.trim()
     };
 
+    const emEdicao = this.editandoId !== null;
     this.salvando.set(true);
 
-    const requisicao$ = this.editandoId
+    const requisicao$ = this.editandoId !== null
       ? this.empresasService.atualizar(this.editandoId, payload)
       : this.empresasService.criar(payload);
 
     requisicao$.subscribe({
       next: () => {
         this.salvando.set(false);
-        this.mensagem = this.editandoId
+        this.mensagem = emEdicao
           ? 'Empresa atualizada com sucesso!'
           : 'Empresa cadastrada com sucesso!';
         this.limparFormulario(form);
@@ -82,11 +84,12 @@ export class Empresas implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.salvando.set(false);
-        if (err.status === 422) {
-          this.mensagem = err.error?.erro || 'CNPJ inválido ou já cadastrado no sistema.';
-        } else {
-          this.mensagem = err.error?.erro || 'Erro ao salvar os dados da empresa.';
-        }
+        this.mensagem = this.extrairErro(
+          err,
+          err.status === 422
+            ? 'CNPJ inválido ou já cadastrado no sistema.'
+            : 'Erro ao salvar os dados da empresa.'
+        );
       }
     });
   }
@@ -102,14 +105,23 @@ export class Empresas implements OnInit {
     this.novaEmpresa = {
       razaoSocial: empresa.razaoSocial,
       nomeFantasia: empresa.nomeFantasia ?? '',
-      cnpj: empresa.cnpj
+      cnpj: this.formatarCnpj(empresa.cnpj)
     };
   }
 
   excluir(empresa: Empresa): void {
+    const nome = empresa.nomeFantasia || empresa.razaoSocial;
+    const confirmado = confirm(
+      `Deseja realmente excluir a empresa "${nome}"? Esta ação não pode ser desfeita.`
+    );
+    if (!confirmado) return;
+
     this.mensagem = '';
+    this.excluindoId.set(empresa.id);
+
     this.empresasService.excluir(empresa.id).subscribe({
       next: () => {
+        this.excluindoId.set(null);
         this.mensagem = 'Empresa excluída com sucesso.';
         if (this.editandoId === empresa.id) {
           this.limparFormulario();
@@ -117,7 +129,8 @@ export class Empresas implements OnInit {
         this.carregarEmpresas();
       },
       error: (err: HttpErrorResponse) => {
-        this.mensagem = err.error?.erro || 'Não foi possível excluir a empresa.';
+        this.excluindoId.set(null);
+        this.mensagem = this.extrairErro(err, 'Não foi possível excluir a empresa.');
       }
     });
   }
@@ -130,5 +143,15 @@ export class Empresas implements OnInit {
       cnpj: ''
     };
     form?.resetForm();
+  }
+
+  formatarCnpj(cnpj: string): string {
+    const digitos = (cnpj ?? '').replace(/\D/g, '');
+    if (digitos.length !== 14) return cnpj;
+    return digitos.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  }
+
+  private extrairErro(err: HttpErrorResponse, fallback: string): string {
+    return err.error?.mensagem || err.error?.erro || err.error?.message || fallback;
   }
 }
