@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, tap, switchMap, map, catchError, of, filter } from 'rxjs';
+import { Observable, switchMap, catchError, of, EMPTY } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
 import { EmpresasService } from './empresas.service';
@@ -15,7 +15,10 @@ export interface UsuarioAuth {
 
 export interface LoginResponse {
   mensagem?: string;
-  access_token: string;
+  accessToken?: string;
+  access_token?: string;
+  refreshToken?: string;
+  expiresIn?: number;
   usuario?: UsuarioAuth;
 }
 
@@ -48,26 +51,40 @@ export class AuthService {
     if (!this.getToken()) this.limparSessao();
   }
 
-  get sessaoId(): number { return this.revisaoSessao; }
+  get sessaoId(): number {
+    return this.revisaoSessao;
+  }
 
   login(email: string, senha: string): Observable<UsuarioAuth | null> {
+    this.limparSessao();
+    const sessaoInicial = this.revisaoSessao;
+
     return this.http.post<LoginResponse>(`${this.apiUrl}/login`, { email, senha }).pipe(
-      tap((res) => {
-        if (res.access_token) {
-          localStorage.setItem(this.TOKEN_KEY, res.access_token);
-          this.token.set(res.access_token);
+      switchMap((res) => {
+        if (this.revisaoSessao !== sessaoInicial) {
+          return EMPTY;
         }
+
+        const accessToken = res.accessToken ?? res.access_token;
+        if (!accessToken) {
+          throw new Error('Token de autenticação não retornado pela API.');
+        }
+
+        localStorage.setItem(this.TOKEN_KEY, accessToken);
+        this.token.set(accessToken);
+
         if (res.usuario) {
           this.salvarUsuario(res.usuario);
         }
-      }),
-      switchMap((res) => {
+
         if (res.usuario?.nome) {
           return of(res.usuario);
         }
-        return this.buscarPerfil().pipe(catchError(() => of(res.usuario ?? null)));
-      }),
-      filter(() => !!this.getToken())
+
+        return this.buscarPerfil().pipe(
+          catchError(() => (this.revisaoSessao === sessaoInicial ? of(res.usuario ?? null) : EMPTY))
+        );
+      })
     );
   }
 
@@ -76,22 +93,32 @@ export class AuthService {
   }
 
   buscarPerfil(): Observable<UsuarioAuth> {
+    const sessaoInicial = this.revisaoSessao;
+
     return this.http.get<{ usuario?: UsuarioAuth } & UsuarioAuth>(`${this.apiUrl}/me`).pipe(
-      map((res) => {
+      switchMap((res) => {
+        if (this.revisaoSessao !== sessaoInicial) {
+          return EMPTY;
+        }
+
         const usuario: UsuarioAuth = res.usuario ?? {
           id: res.id,
           nome: res.nome,
           email: res.email
         };
         this.salvarUsuario(usuario);
-        return usuario;
+        return of(usuario);
       })
     );
   }
 
   logout(): void {
     this.limparSessao();
-    void this.router.navigate(['/login'], { replaceUrl: true });
+    void this.router.navigate(['/login'], { replaceUrl: true }).then(() => {
+      if (typeof window !== 'undefined' && !(window as unknown as { __karma__?: unknown }).__karma__) {
+        window.location.assign('/login');
+      }
+    });
   }
 
   private limparSessao(): void {
