@@ -179,7 +179,9 @@ export class ExportacaoService {
       colunasMonetarias: number[];
     },
   ): Promise<void> {
-    const { Workbook } = await import('exceljs');
+    // O bundle CommonJS para navegador pode expor Workbook apenas em default.
+    const exceljs = await import('exceljs');
+    const { Workbook } = exceljs.default ?? exceljs;
     const arquivo = new Workbook();
     const planilha = arquivo.addWorksheet(documento.titulo.slice(0, 31));
 
