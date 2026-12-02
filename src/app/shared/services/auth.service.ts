@@ -1,8 +1,11 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, tap, switchMap, map, catchError, of } from 'rxjs';
+import { Observable, tap, switchMap, map, catchError, of, filter } from 'rxjs';
 import { environment } from '../../../environments/environment';
+
+import { EmpresasService } from './empresas.service';
+import { EmpresaAtivaService } from './empresa-ativa.service';
 
 export interface UsuarioAuth {
   id: string;
@@ -33,14 +36,26 @@ export class AuthService {
   private readonly TOKEN_KEY = 'finansys_token';
   private readonly USER_KEY = 'finansys_usuario';
 
+  private readonly empresas = inject(EmpresasService);
+  private readonly empresaAtiva = inject(EmpresaAtivaService);
+  private readonly token = signal(localStorage.getItem(this.TOKEN_KEY));
+  private revisaoSessao = 0;
+
   usuarioAtual = signal<UsuarioAuth | null>(this.carregarUsuarioStorage());
-  estaAutenticado = computed(() => !!this.getToken());
+  estaAutenticado = computed(() => !!this.token());
+
+  constructor() {
+    if (!this.getToken()) this.limparSessao();
+  }
+
+  get sessaoId(): number { return this.revisaoSessao; }
 
   login(email: string, senha: string): Observable<UsuarioAuth | null> {
     return this.http.post<LoginResponse>(`${this.apiUrl}/login`, { email, senha }).pipe(
       tap((res) => {
         if (res.access_token) {
           localStorage.setItem(this.TOKEN_KEY, res.access_token);
+          this.token.set(res.access_token);
         }
         if (res.usuario) {
           this.salvarUsuario(res.usuario);
@@ -51,7 +66,8 @@ export class AuthService {
           return of(res.usuario);
         }
         return this.buscarPerfil().pipe(catchError(() => of(res.usuario ?? null)));
-      })
+      }),
+      filter(() => !!this.getToken())
     );
   }
 
@@ -74,10 +90,21 @@ export class AuthService {
   }
 
   logout(): void {
-    localStorage.removeItem(this.TOKEN_KEY);
-    localStorage.removeItem(this.USER_KEY);
+    this.limparSessao();
+    void this.router.navigate(['/login'], { replaceUrl: true });
+  }
+
+  private limparSessao(): void {
+    ++this.revisaoSessao;
+    for (const storage of [localStorage, sessionStorage]) {
+      for (const key of [this.TOKEN_KEY, this.USER_KEY, 'finansys_empresa_ativa']) {
+        storage.removeItem(key);
+      }
+    }
+    this.token.set(null);
     this.usuarioAtual.set(null);
-    this.router.navigate(['/login']);
+    this.empresas.lista.set([]);
+    this.empresaAtiva.selecionar(null);
   }
 
   getToken(): string | null {
