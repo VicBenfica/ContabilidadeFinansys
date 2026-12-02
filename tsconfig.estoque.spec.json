@@ -1,6 +1,8 @@
 {
   "extends": "./tsconfig.spec.json",
   "include": [
+    "src/app/pages/home/home.spec.ts",
+    "src/app/shared/guards/empresa-ativa.guard.spec.ts",
     "src/app/shared/services/estoque.service.spec.ts",
     "src/app/pages/estoque/estoque.spec.ts",
     "src/app/pages/novo-produto/novo-produto.spec.ts",

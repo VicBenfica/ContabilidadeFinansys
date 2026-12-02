@@ -9,15 +9,21 @@
   </div>
 
   <div class="est-acoes">
-    <a class="fs-botao est-btn-secundario" routerLink="/estoque/compra">
-      Registrar compra
-    </a>
-
-    <a class="fs-botao est-btn-primario" routerLink="/estoque/venda">
-      Registrar venda
-    </a>
+    @if (temEmpresaAtiva()) {
+    <a class="fs-botao est-btn-secundario" routerLink="/estoque/compra">Registrar compra</a>
+    <a class="fs-botao est-btn-primario" routerLink="/estoque/venda">Registrar venda</a>
+    } @else {
+    <button type="button" class="fs-botao est-btn-secundario" disabled aria-describedby="est-empresa-aviso">Registrar compra</button>
+    <button type="button" class="fs-botao est-btn-primario" disabled aria-describedby="est-empresa-aviso">Registrar venda</button>
+    }
   </div>
 </header>
+
+@if (!temEmpresaAtiva()) {
+  <p id="est-empresa-aviso" role="status">
+    Para registrar compras e vendas, <a routerLink="/empresas">cadastre ou selecione uma empresa</a>.
+  </p>
+}
 
 <section class="est-resumo-cards" aria-label="Indicadores de estoque">
   <article class="est-kpi-card">

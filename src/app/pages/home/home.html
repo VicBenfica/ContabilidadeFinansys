@@ -47,6 +47,12 @@
 <section class="home-painel" aria-labelledby="home-acoes">
     <h2 id="home-acoes">Ações rápidas</h2>
 
+    @if (!temEmpresaAtiva()) {
+    <p id="home-empresa-aviso" role="status">
+        Para registrar compras e vendas, <a routerLink="/empresas">cadastre ou selecione uma empresa</a>.
+    </p>
+    }
+
     <div class="home-acoes">
         @for (acao of acoes; track acao.titulo) {
         @if (acao.tipoExportacao) {
@@ -54,8 +60,13 @@
             <span aria-hidden="true">{{ acao.icone }}</span>
             {{ acao.titulo }}
         </a>
+        } @else if (temEmpresaAtiva()) {
+        <a class="home-acao" [routerLink]="acao.rota">
+            <span aria-hidden="true">{{ acao.icone }}</span>
+            {{ acao.titulo }}
+        </a>
         } @else {
-        <button type="button" class="home-acao" disabled>
+        <button type="button" class="home-acao" disabled aria-describedby="home-empresa-aviso">
             <span aria-hidden="true">{{ acao.icone }}</span>
             {{ acao.titulo }}
         </button>

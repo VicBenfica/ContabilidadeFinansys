@@ -1,3 +1,4 @@
+import { EmpresaAtivaService } from '../../shared/services/empresa-ativa.service';
 import { CurrencyPipe } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -11,6 +12,8 @@ import { EstoqueService, ProdutoEstoque } from '../../shared/services/estoque.se
   styleUrl: './estoque.css',
 })
 export class Estoque {
+  private readonly empresaAtiva = inject(EmpresaAtivaService);
+  readonly temEmpresaAtiva = computed(() => !!this.empresaAtiva.getEmpresaId());
   readonly estoque = inject(EstoqueService);
   readonly produtos = this.estoque.produtos;
 

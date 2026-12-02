@@ -1,3 +1,4 @@
+import { empresaAtivaGuard } from './shared/guards/empresa-ativa.guard';
 import { authGuard } from './shared/guards/auth.guard';
 import { Routes } from '@angular/router';
 
@@ -179,6 +180,7 @@ export const routes: Routes = [
       // ESTOQUE
       {
         path: 'estoque/compra',
+        canActivate: [empresaAtivaGuard],
         loadComponent: () =>
           import('./pages/registrar-compra/registrar-compra').then(
             (m) => m.RegistrarCompra,
@@ -186,6 +188,7 @@ export const routes: Routes = [
       },
       {
         path: 'estoque/venda',
+        canActivate: [empresaAtivaGuard],
         loadComponent: () =>
           import('./pages/registrar-venda/registrar-venda').then(
             (m) => m.RegistrarVenda,

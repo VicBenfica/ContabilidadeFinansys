@@ -1,3 +1,4 @@
+import { EmpresaAtivaService } from '../../shared/services/empresa-ativa.service';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { EmpresasService } from '../../shared/services/empresas.service';
@@ -12,6 +13,8 @@ import { RelatoriosService } from '../../shared/services/relatorios.service';
   styleUrl: './home.css',
 })
 export class Home {
+  private readonly empresaAtiva = inject(EmpresaAtivaService);
+  readonly temEmpresaAtiva = computed(() => !!this.empresaAtiva.getEmpresaId());
   private readonly empresasService = inject(EmpresasService);
   private readonly lancamentosService = inject(LancamentosService);
   private readonly relatoriosService = inject(RelatoriosService);
@@ -51,8 +54,8 @@ export class Home {
   }
 
   readonly acoes = [
-    { titulo: 'Registrar compra', icone: '↓' },
-    { titulo: 'Registrar venda', icone: '↑' },
+    { titulo: 'Registrar compra', rota: '/estoque/compra', icone: '↓' },
+    { titulo: 'Registrar venda', rota: '/estoque/venda', icone: '↑' },
     {
       titulo: 'Baixar PDF consolidado',
       icone: '⇩',
