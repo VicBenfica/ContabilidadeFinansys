@@ -72,33 +72,31 @@ export abstract class OperacaoEstoque {
   aoAlterarValorTotal(total: number): void {
     this.valorTotal.set(Number(total)); this.valorAVista.set(Number(total)); this.valorCurtoPrazo.set(0); this.valorLongoPrazo.set(0);
   }
-  contabilizar(venda: boolean): void {
-    if (this.enviando() || this.concluido()) return;
-    this.erroValidacao = '';
+  protected validarOperacao(venda: boolean): string {
     const id = this.empresa.getEmpresaId();
     const valores = [this.valorAVista(), this.valorCurtoPrazo(), this.valorLongoPrazo()];
     const contas = [this.contaEstoque(), this.contaContrapartida(), ...(venda ? [this.contaCmv(), this.contaReceita()] : [])];
     if (!id || this.estoque.carregando() || this.estoque.erro() || this.carregandoContas() ||
         this.empresaContas() !== id || this.produtoSelecionado()?.empresaId !== id) {
-      this.erroValidacao = 'Selecione uma empresa e um produto e aguarde o carregamento.'; return;
+      return 'Selecione uma empresa e um produto e aguarde o carregamento.';
     }
     const dataValida = /^\d{4}-\d{2}-\d{2}$/.test(this.data()) &&
       !Number.isNaN(Date.parse(this.data())) && new Date(this.data()).toISOString().slice(0, 10) === this.data();
     if (!dataValida || !this.historico().trim() ||
         !Number.isFinite(this.quantidade()) || this.quantidade() <= 0 || !Number.isFinite(this.valorTotal()) || this.valorTotal() <= 0) {
-      this.erroValidacao = 'Preencha data, histórico, quantidade e valor total válidos e positivos.'; return;
+      return 'Preencha data, histórico, quantidade e valor total válidos e positivos.';
     }
     if (valores.some(v => !Number.isFinite(v) || v < 0) || !this.partidasFechadas()) {
-      this.erroValidacao = 'A distribuição deve ser positiva e igual ao valor total.'; return;
+      return 'A distribuição deve ser positiva e igual ao valor total.';
     }
     if (valores.filter(v => v > 0).length !== 1) {
-      this.erroValidacao = 'Pagamentos mistos não são suportados. Use uma única modalidade e conta para o valor integral.'; return;
+      return 'Pagamentos mistos não são suportados. Use uma única modalidade e conta para o valor integral.';
     }
     if (contas.some(c => !this.contas().some(opcao => opcao.codigo === c)) || new Set(contas).size !== contas.length) {
-      this.erroValidacao = 'Selecione contas analíticas distintas da empresa ativa para cada partida.'; return;
+      return 'Selecione contas analíticas distintas da empresa ativa para cada partida.';
     }
     if (venda && (!this.saldoSuficiente() || this.cmvCalculado() <= 0)) {
-      this.erroValidacao = 'Saldo insuficiente ou produto sem custo médio para apurar o CMV.'; return;
+      return 'Saldo insuficiente ou produto sem custo médio para apurar o CMV.';
     }
     const totalCentavos = centavos(this.valorTotal());
     const valorUnitario = this.valorTotal() / this.quantidade();
@@ -110,9 +108,17 @@ export abstract class OperacaoEstoque {
     if (totalCentavos === null || totalCentavos <= 0 || !Number.isFinite(valorUnitario) ||
         valorUnitario <= 0 || totalBackend !== totalCentavos / 100 ||
         Math.round(totalBackend * 100) !== totalCentavos) {
-      this.erroValidacao = 'O valor não pode ser representado em centavos com essa quantidade. Revise o valor total e a quantidade.';
-      return;
+      return 'O valor não pode ser representado em centavos com essa quantidade. Revise o valor total e a quantidade.';
     }
+    return '';
+  }
+
+  contabilizar(venda: boolean): void {
+    if (this.enviando() || this.concluido()) return;
+    this.erroValidacao = this.validarOperacao(venda);
+    if (this.erroValidacao) return;
+    const id = this.empresa.getEmpresaId()!;
+    const valorUnitario = this.valorTotal() / this.quantidade();
     const comum = { produtoId: Number(this.produtoId()), data: this.data(), quantidade: this.quantidade(),
       contaEstoqueCodigo: this.contaEstoque(), documento: this.documento().trim() || null, observacao: this.historico().trim() };
     const pedido = venda

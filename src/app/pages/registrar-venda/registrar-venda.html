@@ -175,7 +175,7 @@
   <div class="rv-rodape-acoes">
     <a class="fs-botao rv-btn-cancelar" routerLink="/estoque">Cancelar</a>
 
-    <button class="fs-botao rv-btn-confirmar" type="submit" [disabled]="enviando() || concluido() || estoque.carregando() || carregandoContas()">
+    <button class="fs-botao rv-btn-confirmar" type="submit" [disabled]="!podeContabilizar()">
       Contabilizar venda
     </button>
   </div>

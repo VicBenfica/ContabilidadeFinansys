@@ -11,7 +11,7 @@ import { PlanoContasService } from './plano-contas.service';
 import { OperacaoEstoque } from './operacao-estoque';
 
 export const produtoTeste: ProdutoEstoque = { id: 3, empresaId: 7, codigo: 'P1', nome: 'Produto real', unidade: 'UN', quantidadeAtual: 6, custoMedio: 10, valorTotalEstoque: 60, criadoEm: '' };
-export const movimentoTeste: MovimentacaoEstoque = { id: 12, empresaId: 7, produtoId: 3, produtoCodigo: 'P1', produtoNome: 'Produto real', lancamentoId: 99, tipo: 'SAIDA', data: '2026-12-01', quantidade: 4, custoUnitario: 10, valorTotal: 40, precoVendaUnitario: 20, valorVendaTotal: 80, documento: null, observacao: null, criadoEm: '' };
+export const movimentoTeste: MovimentacaoEstoque = { id: 12, empresaId: 7, produtoId: 3, produtoCodigo: 'P1', produtoNome: 'Produto real', lancamentoId: 99, tipo: 'SAIDA', saldoQuantidadeApos: 2, saldoValorTotalApos: 20, data: '2026-12-01', quantidade: 4, custoUnitario: 10, valorTotal: 40, precoVendaUnitario: 20, valorVendaTotal: 80, documento: null, observacao: null, criadoEm: '' };
 
 export function prepararEstoque<T>(component: Type<T>) {
   registerLocaleData(pt);
