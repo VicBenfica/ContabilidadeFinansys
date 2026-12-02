@@ -1,3 +1,4 @@
+import { authGuard } from './shared/guards/auth.guard';
 import { Routes } from '@angular/router';
 
 import { AppLayout } from './layouts/app-layout/app-layout';
@@ -14,6 +15,8 @@ export const routes: Routes = [
   {
     path: '',
     component: AppLayout,
+    canActivate: [authGuard],
+    canActivateChild: [authGuard],
     children: [
       { path: 'home', component: Home },
       { path: 'empresas', component: Empresas },

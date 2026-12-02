@@ -23,7 +23,7 @@ export class Login implements OnInit {
 
   ngOnInit(): void {
     if (this.authService.getToken()) {
-      this.router.navigate(['/empresas']);
+      void this.router.navigate(['/empresas']);
     }
   }
 
@@ -41,18 +41,24 @@ export class Login implements OnInit {
     this.authService.login(this.email.trim(), this.senha).subscribe({
       next: () => {
         this.carregando = false;
-        // Redireciona para /empresas após o login (troque para '/home' se preferir)
-        this.router.navigate(['/empresas']);
+        this.mensagem = '';
+        void this.router.navigate(['/empresas']);
       },
       error: (err: HttpErrorResponse) => {
         this.carregando = false;
         if (err.status === 401) {
-          this.mensagem = err.error?.erro || 'Credenciais inválidas. Verifique seu e-mail e senha.';
+          this.mensagem =
+            err.error?.erro ||
+            err.error?.message ||
+            'Credenciais inválidas. Verifique seu e-mail e senha.';
         } else if (err.status === 0) {
           this.mensagem = 'Não foi possível conectar ao servidor. Tente novamente em instantes.';
         } else {
-          this.mensagem = err.error?.erro || 'Erro ao realizar login.';
+          this.mensagem = err.error?.erro || err.error?.message || 'Erro ao realizar login.';
         }
+      },
+      complete: () => {
+        this.carregando = false;
       }
     });
   }

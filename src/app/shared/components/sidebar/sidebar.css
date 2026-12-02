@@ -65,7 +65,7 @@
   cursor: default;
 }
 
-a.fs-nav-item:hover {
+.fs-nav-item:hover {
   background: #362451;
 }
 
@@ -88,4 +88,11 @@ a.fs-nav-item:hover {
   .fs-nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.fs-logout {
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
