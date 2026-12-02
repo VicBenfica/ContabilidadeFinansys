@@ -4,12 +4,13 @@ import { RouterLink } from '@angular/router';
 
 import { Card } from '../../shared/components/card/card';
 import { EmpresasService } from '../../shared/services/empresas.service';
-import { PlanoContasService } from '../../shared/services/plano-contas.service';
+
 import {
   AtivosService,
   type AtivoImobilizadoApi,
   type ResultadoDepreciacaoApi,
 } from '../../shared/services/ativos.service';
+import { PlanoContasService } from '../../shared/services/plano-contas.service';
 
 @Component({
   selector: 'app-ativos-imobilizados',

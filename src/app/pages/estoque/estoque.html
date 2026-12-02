@@ -110,11 +110,12 @@
             <th scope="col">Movimento</th>
             <th scope="col">Quantidade</th>
             <th scope="col">Custo</th>
+            <th scope="col">Saldo após movimento</th>
           </tr>
         </thead>
 
         <tbody>
-          @for (mov of movimentacoes(); track mov.numeroLancamento) {
+          @for (mov of movimentacoes(); track mov.id) {
             <tr>
               <td>
                 <a
@@ -127,9 +128,15 @@
               <td>{{ mov.data }}</td>
               <td>{{ mov.produto }}</td>
               <td>{{ mov.descricaoMovimento }}</td>
-              <td>{{ formatarQuantidadeMovimento(mov.quantidade) }}</td>
+              <td>{{ formatarQuantidadeMovimento(mov.quantidade, mov.unidade) }}</td>
               <td>
                 {{ mov.custo | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }}
+              </td>
+              <td>
+                <strong>{{ mov.saldoQuantidadeApos }} {{ mov.unidade }}</strong>
+                <small>
+                  ({{ mov.saldoValorTotalApos | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }})
+                </small>
               </td>
             </tr>
           }

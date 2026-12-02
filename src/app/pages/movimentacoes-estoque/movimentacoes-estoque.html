@@ -50,6 +50,7 @@
           <tr>
             <th scope="col">Referência</th>
             <th scope="col">Data</th>
+            <th scope="col">Produto</th>
             <th scope="col">Movimento</th>
             <th scope="col">Variação</th>
             <th scope="col">Custo</th>
@@ -58,7 +59,7 @@
         </thead>
 
         <tbody>
-          @for (item of lista; track item.referencia) {
+          @for (item of lista; track item.id) {
             <tr>
               <td>
                 <a
@@ -69,12 +70,18 @@
                 </a>
               </td>
               <td>{{ item.dataExibicao }}</td>
+              <td>{{ item.produtoNome }}</td>
               <td>{{ item.movimento }}</td>
-              <td>{{ formatarVariacao(item.variacao) }}</td>
+              <td>{{ formatarVariacao(item.variacao, item.unidade) }}</td>
               <td>
                 {{ item.custo | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }}
               </td>
-              <td>—</td>
+              <td>
+                <strong>{{ item.saldoQuantidadeApos }} {{ item.unidade }}</strong>
+                <small>
+                  ({{ item.saldoValorTotalApos | currency: 'BRL' : 'symbol' : '1.2-2' : 'pt-BR' }})
+                </small>
+              </td>
             </tr>
           }
         </tbody>
@@ -84,5 +91,4 @@
     <p class="me-vazio">Nenhuma movimentação encontrada para o período selecionado.</p>
   }
 </app-card>
-<p>* O saldo histórico após cada movimento não é fornecido pela API.</p>
 @if (erroFiltro) { <p role="alert">{{ erroFiltro }}</p> }

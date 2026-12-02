@@ -1,7 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';
-import { EstoqueService, ProdutoEstoque } from '../../shared/services/estoque.service';
 import { RouterLink } from '@angular/router';
+import { EstoqueService, ProdutoEstoque } from '../../shared/services/estoque.service';
 
 @Component({
   selector: 'app-estoque',
@@ -13,11 +13,25 @@ import { RouterLink } from '@angular/router';
 export class Estoque {
   readonly estoque = inject(EstoqueService);
   readonly produtos = this.estoque.produtos;
-  readonly movimentacoes = computed(() => this.estoque.movimentacoes().map(m => ({
-    numeroLancamento: String(m.lancamentoId), data: m.data.slice(0, 10).split('-').reverse().join('/'),
-    produto: m.produtoNome, descricaoMovimento: m.tipo === 'ENTRADA' ? 'Entrada · compra' : 'Saída · venda',
-    quantidade: m.tipo === 'ENTRADA' ? m.quantidade : -m.quantidade, custo: m.valorTotal
-  })));
+
+  readonly movimentacoes = computed(() => {
+    const unidadesPorProduto = new Map(
+      this.produtos().map((p) => [p.id, p.unidade]),
+    );
+
+    return this.estoque.movimentacoes().map((m) => ({
+      id: m.id,
+      numeroLancamento: String(m.lancamentoId),
+      data: m.data.slice(0, 10).split('-').reverse().join('/'),
+      produto: m.produtoNome,
+      unidade: unidadesPorProduto.get(m.produtoId) ?? 'un.',
+      descricaoMovimento: m.tipo === 'ENTRADA' ? 'Entrada · compra' : 'Saída · venda',
+      quantidade: m.tipo === 'ENTRADA' ? m.quantidade : -m.quantidade,
+      custo: m.valorTotal,
+      saldoQuantidadeApos: m.saldoQuantidadeApos,
+      saldoValorTotalApos: m.saldoValorTotalApos,
+    }));
+  });
 
   readonly produtosCadastrados = computed(() => this.produtos().length);
 
@@ -26,19 +40,16 @@ export class Estoque {
   );
 
   readonly custoTotalEstoque = computed(() =>
-    this.produtos().reduce(
-      (acc, item) => acc + item.valorTotalEstoque,
-      0,
-    ),
+    this.produtos().reduce((acc, item) => acc + item.valorTotalEstoque, 0),
   );
 
   custoTotalProduto(item: ProdutoEstoque): number {
     return item.valorTotalEstoque;
   }
 
-  formatarQuantidadeMovimento(quantidade: number): string {
+  formatarQuantidadeMovimento(quantidade: number, unidade = 'un.'): string {
     const sinal = quantidade > 0 ? '+' : '';
-    return `${sinal}${quantidade} un.`;
+    return `${sinal}${quantidade} ${unidade}`;
   }
 
   rolarParaMovimentacoes(elemento: HTMLElement): void {
